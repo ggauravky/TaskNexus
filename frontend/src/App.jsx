@@ -48,7 +48,7 @@ const TaskWorkspacePage = lazy(() => import('./pages/TaskWorkspacePage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 
 const PUBLIC_METADATA = {
-    '/': { title: 'TaskNexus', description: 'A focused workspace for organizing tasks, tracking progress, and collaborating around delivery.' },
+    '/': { title: 'TaskNexus | Find your people. Build something that matters.', description: 'Find collaborators, build with teams, show evidence of your work, and discover internships, entry-level roles, and hackathons on TaskNexus.' },
     '/login': { title: 'Login | TaskNexus', description: 'Sign in to your TaskNexus workspace.' },
     '/register': { title: 'Create Account | TaskNexus', description: 'Create a TaskNexus client or freelancer account.' },
     '/services': { title: 'Services | TaskNexus', description: 'Explore the services currently available through TaskNexus.' },
@@ -109,6 +109,7 @@ const RouteMetadata = () => {
         });
 
         document.title = metadata.title;
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pathname === '/' ? '#0c0e14' : '#2563eb');
         const description = document.querySelector('meta[name="description"]');
         const robots = document.querySelector('meta[name="robots"]');
         const canonical = document.querySelector('link[rel="canonical"]');
