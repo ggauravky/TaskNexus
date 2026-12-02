@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   CheckSquare,
@@ -13,7 +13,9 @@ import api from "../../services/api";
 import toast from "react-hot-toast";
 import { useAuth } from "../../context/AuthContext";
 import { apiError } from "../../utils/marketplace";
-import { resolveCollaborationPermissions } from "../../utils/taskWorkspacePermissions";
+import { createDashboardRequest } from "../../utils/dashboardRequest";
+import { taskAttachmentPath } from "../../utils/taskAttachmentPath";
+import { resolveCollaborationPermissions, shouldClearWorkspaceForStatus } from "../../utils/taskWorkspacePermissions";
 
 const TAB_IDS = {
   COMMENTS: "comments",
@@ -38,13 +40,22 @@ const formatDateTime = (value) => {
 
 const getTaskId = (task) => task?.id || null;
 
-const TaskCollaborationPanel = ({
+export default function TaskCollaborationPanel(props) {
+  const { user } = useAuth();
+  return <CollaborationPanel key={getTaskId(props.task) + ":" + user?.id} {...props} user={user} />;
+}
+
+const CollaborationPanel = ({
+  user,
   task,
   sections = DEFAULT_SECTIONS,
   title = "Collaboration",
   authoritativePermissions,
+  onPermissionChange,
+  refreshKey,
+  workspaceStyle = false,
+  hideTitle = false,
 }) => {
-  const { user } = useAuth();
   const taskId = getTaskId(task);
 
   const { canCollaborate, canManageSubtasks } = useMemo(
@@ -58,7 +69,13 @@ const TaskCollaborationPanel = ({
   );
   const sectionKey = enabledSections.join("|");
   const [activeTab, setActiveTab] = useState(enabledSections[0] || TAB_IDS.COMMENTS);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [mutationKey, setMutationKey] = useState("");
+  const mutation = useRef(false);
+  const [read] = useState(createDashboardRequest);
+  const mounted = useRef(false);
   const [comments, setComments] = useState([]);
   const [participants, setParticipants] = useState([]);
   const [activity, setActivity] = useState([]);
@@ -76,51 +93,83 @@ const TaskCollaborationPanel = ({
   });
   const [creatingSubtask, setCreatingSubtask] = useState(false);
 
-  const refreshTaskCollaboration = useCallback(async () => {
-    if (!taskId) return;
+  const clear = useCallback(() => {
+    setComments([]);
+    setParticipants([]);
+    setActivity([]);
+    setSubtasks([]);
+    setMilestoneProgress(0);
+  }, []);
 
-    setLoading(true);
-    try {
-      const [commentsRes, activityRes, subtasksRes] = await Promise.all([
-        enabledSections.includes(TAB_IDS.COMMENTS)
-          ? api.get(`/tasks/${taskId}/comments`)
-          : Promise.resolve(null),
-        enabledSections.includes(TAB_IDS.ACTIVITY)
-          ? api.get(`/tasks/${taskId}/activity`)
-          : Promise.resolve(null),
-        enabledSections.includes(TAB_IDS.MILESTONES)
-          ? api.get(`/tasks/${taskId}/subtasks`)
-          : Promise.resolve(null),
-      ]);
-
-      if (commentsRes) {
-        setComments(commentsRes.data?.data?.comments || []);
-        setParticipants(commentsRes.data?.data?.participants || []);
-      }
-      if (activityRes) setActivity(activityRes.data?.data || []);
-      if (subtasksRes) {
-        setSubtasks(subtasksRes.data?.data?.subtasks || []);
-        setMilestoneProgress(Number(subtasksRes.data?.data?.milestoneProgress || 0));
-      }
-    } catch (error) {
-      toast.error(apiError(error, "Failed to load collaboration panel"));
-    } finally {
+  const fail = useCallback((reason, fallback) => {
+    const message = apiError(reason, fallback);
+    if (shouldClearWorkspaceForStatus(reason.response?.status)) {
+      read.cancel();
+      clear();
       setLoading(false);
+      setInitialLoaded(false);
+      setError(message);
+      onPermissionChange?.();
+    } else {
+      toast.error(message);
     }
-  }, [enabledSections, taskId]);
+  }, [clear, onPermissionChange, read]);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; read.cancel(); };
+  }, [read, taskId, enabledSections]);
+
+  const refreshTaskCollaboration = useCallback(async () => {
+    if (!taskId || !mounted.current) return;
+    setLoading(true);
+    setError("");
+    await read.run(
+      (signal) => Promise.all([
+        enabledSections.includes(TAB_IDS.COMMENTS) ? api.get(`/tasks/${taskId}/comments`, { signal }) : null,
+        enabledSections.includes(TAB_IDS.ACTIVITY) ? api.get(`/tasks/${taskId}/activity`, { signal }) : null,
+        enabledSections.includes(TAB_IDS.MILESTONES) ? api.get(`/tasks/${taskId}/subtasks`, { signal }) : null,
+      ]),
+      ([commentsRes, activityRes, subtasksRes]) => {
+        if (commentsRes) {
+          setComments(commentsRes.data?.data?.comments || []);
+          setParticipants(commentsRes.data?.data?.participants || []);
+        }
+        if (activityRes) setActivity(activityRes.data?.data || []);
+        if (subtasksRes) {
+          setSubtasks(subtasksRes.data?.data?.subtasks || []);
+          setMilestoneProgress(Number(subtasksRes.data?.data?.milestoneProgress || 0));
+        }
+        setInitialLoaded(true);
+        setLoading(false);
+      },
+      (reason) => {
+        setLoading(false);
+        setError(apiError(reason, "Collaboration could not be loaded"));
+        if (shouldClearWorkspaceForStatus(reason.response?.status)) fail(reason, "Collaboration could not be loaded");
+      },
+    );
+  }, [enabledSections, fail, read, taskId]);
 
   useEffect(() => {
-    if (!taskId) {
-      setComments([]);
-      setParticipants([]);
-      setActivity([]);
-      setSubtasks([]);
-      setMilestoneProgress(0);
-      return;
-    }
+    clear();
+    setInitialLoaded(false);
+  }, [clear, taskId]);
 
+  useEffect(() => {
     refreshTaskCollaboration();
-  }, [taskId, refreshTaskCollaboration]);
+  }, [refreshTaskCollaboration, refreshKey]);
+
+  const begin = (key) => {
+    if (mutation.current) return false;
+    mutation.current = true;
+    setMutationKey(key);
+    return true;
+  };
+  const end = () => {
+    mutation.current = false;
+    setMutationKey("");
+  };
 
   useEffect(() => {
     if (!enabledSections.includes(activeTab)) {
@@ -164,12 +213,13 @@ const TaskCollaborationPanel = ({
   };
 
   const submitComment = async () => {
-    if (!taskId) return;
+    if (!taskId || !canCollaborate) return;
     if (!commentBody.trim() && commentFiles.length === 0) {
       toast.error("Write a comment or attach a file");
       return;
     }
 
+    if (!begin("comment")) return;
     try {
       setSubmittingComment(true);
       const form = new FormData();
@@ -187,19 +237,21 @@ const TaskCollaborationPanel = ({
       await refreshTaskCollaboration();
       toast.success("Comment posted");
     } catch (error) {
-      toast.error(apiError(error, "Failed to post comment"));
+      fail(error, "Failed to post comment");
     } finally {
       setSubmittingComment(false);
+      end();
     }
   };
 
   const createSubtask = async () => {
-    if (!taskId) return;
+    if (!taskId || !canManageSubtasks) return;
     if (!newSubtask.title.trim()) {
       toast.error("Milestone title is required");
       return;
     }
 
+    if (!begin("create")) return;
     try {
       setCreatingSubtask(true);
       await api.post(`/tasks/${taskId}/subtasks`, {
@@ -211,39 +263,43 @@ const TaskCollaborationPanel = ({
       await refreshTaskCollaboration();
       toast.success("Milestone added");
     } catch (error) {
-      toast.error(apiError(error, "Failed to create milestone"));
+      fail(error, "Failed to create milestone");
     } finally {
       setCreatingSubtask(false);
+      end();
     }
   };
 
   const toggleSubtask = async (subtask) => {
-    if (!taskId) return;
+    if (!taskId || !canManageSubtasks || !begin(subtask.id)) return;
     try {
       await api.patch(`/tasks/${taskId}/subtasks/${subtask.id}`, {
         completed: !subtask.completed,
       });
       await refreshTaskCollaboration();
     } catch (error) {
-      toast.error(apiError(error, "Failed to update milestone"));
-    }
+      fail(error, "Failed to update milestone");
+    } finally { end(); }
   };
 
   const deleteSubtask = async (subtaskId) => {
-    if (!taskId) return;
+    if (!taskId || !canManageSubtasks || !begin(subtaskId)) return;
     try {
       await api.delete(`/tasks/${taskId}/subtasks/${subtaskId}`);
       await refreshTaskCollaboration();
       toast.success("Milestone removed");
     } catch (error) {
-      toast.error(apiError(error, "Failed to remove milestone"));
-    }
+      fail(error, "Failed to remove milestone");
+    } finally { end(); }
   };
 
   const downloadAttachment = async (file) => {
     try {
-      const url = new URL(file.url, window.location.origin);
-      const apiPath = url.pathname.replace(/^\/api/, "");
+      const apiPath = taskAttachmentPath(taskId, file.url);
+      if (!apiPath) {
+        toast.error("This attachment link is unavailable.");
+        return;
+      }
       const response = await api.get(apiPath, { responseType: "blob" });
       const objectUrl = URL.createObjectURL(response.data);
       const link = document.createElement("a");
@@ -254,7 +310,7 @@ const TaskCollaborationPanel = ({
       link.remove();
       URL.revokeObjectURL(objectUrl);
     } catch (error) {
-      toast.error(apiError(error, "Failed to download attachment"));
+      fail(error, "Failed to download attachment");
     }
   };
 
@@ -263,9 +319,9 @@ const TaskCollaborationPanel = ({
   }
 
   return (
-    <section className="min-w-0">
+    <section className={workspaceStyle ? "min-w-0 collab-task-panel" : "min-w-0"}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <h3 className="text-base font-medium text-[#f7f8f8]">{title}</h3>
+        {!hideTitle && <h3 className="text-base font-medium text-[#f7f8f8]">{title}</h3>}
         {enabledSections.length > 1 ? <div role="tablist" aria-label="Task collaboration sections" className="flex items-center gap-2 overflow-x-auto">
           {[
             { id: TAB_IDS.COMMENTS, icon: MessageSquare, label: `Comments (${comments.length})` },
@@ -293,14 +349,14 @@ const TaskCollaborationPanel = ({
         </div> : null}
       </div>
 
-      {loading ? (
-        <div className="text-sm text-[#8a8f98]" role="status">Loading task data...</div>
+      {error ? <div className="market-error"><p role="alert">{error}</p><button type="button" onClick={refreshTaskCollaboration} className="team-button-secondary">Try again</button></div> : loading && !initialLoaded ? (
+        <div className="text-sm text-[#8a8f98]" role="status">Loading task data…</div>
       ) : (
         <>
           {activeTab === TAB_IDS.COMMENTS && (
-            <div role="tabpanel" id="collaboration-panel-comments" aria-labelledby="collaboration-tab-comments" className="space-y-4">
+            <div role={enabledSections.length > 1 ? "tabpanel" : undefined} id="collaboration-panel-comments" aria-labelledby={enabledSections.length > 1 ? "collaboration-tab-comments" : undefined} className="space-y-4">
               {canCollaborate && (
-                <div className="rounded-xl border border-[#34343a] bg-[#141516] p-3 sm:p-4">
+                <div className="task-comment-composer rounded-xl border border-[#34343a] bg-[#141516] p-3 sm:p-4">
                   <label htmlFor="task-comment" className="sr-only">Comment</label>
                   <textarea
                     id="task-comment"
@@ -332,7 +388,7 @@ const TaskCollaborationPanel = ({
                     </div>
                   )}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#8a8f98]">
+                    <label className="task-file-picker inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#8a8f98]">
                       <Paperclip className="w-4 h-4" />
                       Attach files
                       <input
@@ -341,7 +397,7 @@ const TaskCollaborationPanel = ({
                         onChange={(event) =>
                           setCommentFiles(Array.from(event.target.files || []))
                         }
-                        className="hidden"
+                        className="sr-only"
                       />
                     </label>
                     <button
@@ -351,7 +407,7 @@ const TaskCollaborationPanel = ({
                       className="team-button-primary"
                     >
                       <Send className="w-4 h-4 mr-1" />
-                      {submittingComment ? "Posting..." : "Post"}
+                      {submittingComment ? "Posting…" : "Post comment"}
                     </button>
                   </div>
                   {commentFiles.length > 0 && (
@@ -367,14 +423,12 @@ const TaskCollaborationPanel = ({
               ) : (
                 <div className="space-y-3">
                   {comments.map((comment) => (
-                    <article key={comment.id} className="rounded-xl border border-[#23252a] bg-[#141516] p-3 sm:p-4">
-                      <div className="flex items-center justify-between gap-2 mb-1">
+                    <article key={comment.id} className="task-comment-record rounded-xl border border-[#23252a] bg-[#141516] p-3 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <p className="text-sm font-semibold text-[#f7f8f8]">
                           {comment.authorName || "Unknown"}
                         </p>
-                        <p className="text-xs text-[#62666d]">
-                          {formatDateTime(comment.createdAt)}
-                        </p>
+                        <time className="collab-muted" dateTime={comment.createdAt}>{formatDateTime(comment.createdAt)}</time>
                       </div>
                       <p className="whitespace-pre-wrap text-sm leading-6 text-[#d0d6e0]">
                         {comment.body}
@@ -409,7 +463,7 @@ const TaskCollaborationPanel = ({
           )}
 
           {activeTab === TAB_IDS.MILESTONES && (
-            <div role="tabpanel" id="collaboration-panel-milestones" aria-labelledby="collaboration-tab-milestones" className="space-y-4">
+            <div role={enabledSections.length > 1 ? "tabpanel" : undefined} id="collaboration-panel-milestones" aria-labelledby={enabledSections.length > 1 ? "collaboration-tab-milestones" : undefined} className="space-y-4">
               <div className="rounded-xl border border-[#23252a] bg-[#141516] p-3 sm:p-4">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-sm font-semibold text-[#f7f8f8]">Milestone progress</p>
@@ -505,6 +559,7 @@ const TaskCollaborationPanel = ({
                             <button
                               type="button"
                               aria-label={`${subtask.completed ? "Reopen" : "Complete"} milestone ${subtask.title}`}
+                              disabled={Boolean(mutationKey)}
                               onClick={() => toggleSubtask(subtask)}
                               className={`px-2 py-1 text-xs rounded-full border ${
                                 subtask.completed
@@ -528,6 +583,7 @@ const TaskCollaborationPanel = ({
                           {canManageSubtasks && (
                             <button
                               type="button"
+                              disabled={Boolean(mutationKey)}
                               onClick={() => deleteSubtask(subtask.id)}
                               className="rounded p-1 text-rose-300 hover:bg-rose-950/30 hover:text-rose-200"
                               aria-label={`Delete milestone ${subtask.title}`}
@@ -544,16 +600,16 @@ const TaskCollaborationPanel = ({
           )}
 
           {activeTab === TAB_IDS.ACTIVITY && (
-            <div role="tabpanel" id="collaboration-panel-activity" aria-labelledby="collaboration-tab-activity" className="space-y-2">
+            <div role={enabledSections.length > 1 ? "tabpanel" : undefined} id="collaboration-panel-activity" aria-labelledby={enabledSections.length > 1 ? "collaboration-tab-activity" : undefined} className="space-y-2">
               {activity.length === 0 ? (
                 <p className="text-sm text-[#8a8f98]">No activity yet.</p>
               ) : (
-                activity.map((entry) => (
-                  <div key={entry.id} className="rounded-xl border border-[#23252a] bg-[#141516] px-3 py-3 sm:px-4">
-                    <p className="text-sm text-[#d0d6e0]">{entry.message}</p>
-                    <p className="mt-1 text-xs text-[#62666d]">{formatDateTime(entry.createdAt)}</p>
-                  </div>
-                ))
+                <ol className={workspaceStyle ? "collab-timeline" : "space-y-2"}>{activity.map((entry) => (
+                  <li key={entry.id} className={workspaceStyle ? "" : "rounded-xl border border-[#23252a] bg-[#141516] px-3 py-3 sm:px-4"}>
+                    <p>{entry.message}</p>
+                    {entry.createdAt && <time className="collab-muted" dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>}
+                  </li>
+                ))}</ol>
               )}
             </div>
           )}
@@ -562,5 +618,3 @@ const TaskCollaborationPanel = ({
     </section>
   );
 };
-
-export default TaskCollaborationPanel;

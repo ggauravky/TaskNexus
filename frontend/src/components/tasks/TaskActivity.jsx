@@ -1,11 +1,13 @@
 import TaskCollaborationPanel from "../common/TaskCollaborationPanel";
+import { DashboardSection } from "../dashboard/DashboardWorkspace";
 
-const ACTIVITY_SECTIONS = Object.freeze(["activity"]);
+const sections = Object.freeze(["activity"]);
 
-const TaskActivity = ({ task }) => (
-  <section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-4 sm:p-5">
-    <TaskCollaborationPanel task={task} sections={ACTIVITY_SECTIONS} title="Recorded task activity" />
-  </section>
-);
-
-export default TaskActivity;
+export default function TaskActivity({ workspace, onWorkspaceChanged, refreshKey }) {
+  return <DashboardSection title="Recorded task activity">
+    <div className="collab-section-body">
+      <TaskCollaborationPanel task={workspace.task} sections={sections} title="Recorded task activity"
+        authoritativePermissions={workspace.permissions} onPermissionChange={onWorkspaceChanged} refreshKey={refreshKey} workspaceStyle hideTitle />
+    </div>
+  </DashboardSection>;
+}

@@ -1,30 +1,136 @@
-import { ArrowLeft, Archive, CheckCircle2, Loader2, Palette, RotateCcw, Save } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import { DashboardResult, DashboardSection } from "../components/dashboard/DashboardWorkspace";
+import "../components/layout/collaborationWorkspace.css";
 import ProjectSkillPicker from "../components/projects/ProjectSkillPicker";
 import RepositorySettings from "../components/projects/RepositorySettings";
 import ConfirmActionDialog from "../components/teams/ConfirmActionDialog";
 import TeamShell from "../components/teams/TeamShell";
+import { useAuth } from "../context/AuthContext";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import api from "../services/api";
+import { PROJECT_STATUS_LABELS } from "../utils/projects";
 import { apiError } from "../utils/teams";
 
-const ProjectSettingsPage = () => {
-  const { teamSlug, projectSlug } = useParams(); const navigate = useNavigate();
-  const [project, setProject] = useState(null); const [form, setForm] = useState(null); const [skills, setSkills] = useState([]);
-  const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false); const [archiveOpen, setArchiveOpen] = useState(false);
-  const load = useCallback(async () => { setLoading(true); try { const response = await api.get(`/projects/by-slug/${teamSlug}/${projectSlug}`); const item = response.data.data; if (!item.viewer_permissions?.view_settings) throw new Error("Project settings are not available"); setProject(item); setSkills(item.skills || []); setForm({ name: item.name, slug: item.slug, tagline: item.tagline || "", description: item.description || "", visibility: item.visibility, startDate: item.start_date?.slice(0, 10) || "", targetDate: item.target_date?.slice(0, 10) || "", demoUrl: item.demo_url || "", tags: (item.tags || []).join(", ") }); } catch (error) { toast.error(apiError(error, error.message || "Settings could not be loaded")); } finally { setLoading(false); } }, [projectSlug, teamSlug]);
-  useEffect(() => { load(); }, [load]);
-  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const save = async (event) => { event.preventDefault(); setSaving(true); try { const response = await api.patch(`/projects/${project.id}`, { ...form, startDate: form.startDate || null, targetDate: form.targetDate || null, demoUrl: form.demoUrl || null, tags: form.tags.split(",").map((item) => item.trim()).filter(Boolean), skillIds: skills.map((skill) => skill.id) }); toast.success("Project updated"); const updated = response.data.data; if (updated.slug !== projectSlug) navigate(`/teams/${teamSlug}/projects/${updated.slug}/settings`, { replace: true }); else { setProject(updated); await load(); } } catch (error) { toast.error(apiError(error)); } finally { setSaving(false); } };
-  const transition = async (status) => { setSaving(true); try { const response = await api.post(`/projects/${project.id}/status`, { status }); toast.success("Project status updated"); setProject(response.data.data); await load(); } catch (error) { toast.error(apiError(error)); } finally { setSaving(false); } };
-  const archive = async () => { setSaving(true); try { await api.post(`/projects/${project.id}/archive`); toast.success("Project archived"); navigate(`/teams/${teamSlug}`); } catch (error) { toast.error(apiError(error)); } finally { setSaving(false); } };
-  if (loading) return <TeamShell><div className="flex min-h-[70dvh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" aria-label="Loading project settings" /></div></TeamShell>;
-  if (!project || !form) return <TeamShell><main className="mx-auto max-w-2xl px-4 py-24 text-center"><h1 className="text-2xl font-semibold">Settings unavailable</h1><Link to="/projects" className="team-button-primary mt-6">Back to projects</Link></main></TeamShell>;
-  const privateTeam = project.team.visibility === "private";
-  return <TeamShell><main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12"><Link to={`/teams/${teamSlug}/projects/${projectSlug}`} className="inline-flex items-center gap-2 text-sm text-[#8a8f98] hover:text-white"><ArrowLeft className="h-4 w-4" /> Back to project</Link><header className="mt-6 border-b border-[#23252a] pb-7"><p className="team-eyebrow">Project settings</p><h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{project.name}</h1><p className="mt-3 text-sm text-[#8a8f98]">Edit safe project metadata here. Lifecycle changes remain explicit actions.</p></header><form onSubmit={save} className="mt-8 rounded-xl border border-[#23252a] bg-[#0f1011] p-5 sm:p-7"><div className="grid gap-4 sm:grid-cols-2"><Field required label="Project name" value={form.name} onChange={(value) => set("name", value)} /><Field required label="Slug" value={form.slug} onChange={(value) => set("slug", value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} /><div className="sm:col-span-2"><Field label="Tagline" value={form.tagline} onChange={(value) => set("tagline", value)} /></div><label className="sm:col-span-2"><span className="team-label">Description</span><textarea className="team-input min-h-36 resize-y" value={form.description} onChange={(event) => set("description", event.target.value)} /></label><label><span className="team-label">Visibility</span><select className="team-input" disabled={privateTeam} value={privateTeam ? "team" : form.visibility} onChange={(event) => set("visibility", event.target.value)}><option value="team">Team only</option><option value="public">Public summary</option></select>{privateTeam ? <span className="mt-2 block text-xs text-[#62666d]">Private Teams cannot publish Projects.</span> : null}</label><Field label="Target date" type="date" value={form.targetDate} onChange={(value) => set("targetDate", value)} /><div className="sm:col-span-2"><ProjectSkillPicker value={skills} onChange={setSkills} disabled={saving} /></div><Field label="Demo URL" type="url" value={form.demoUrl} onChange={(value) => set("demoUrl", value)} /><div className="sm:col-span-2"><Field label="Tags" value={form.tags} onChange={(value) => set("tags", value)} /></div></div><div className="mt-7 flex justify-end"><button disabled={saving} className="team-button-primary">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save changes</button></div></form><RepositorySettings projectId={project.id} /><section className="mt-6 rounded-xl border border-[#23252a] bg-[#0f1011] p-5 sm:p-7"><div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="text-lg font-medium">Public showcase</h2><p className="mt-2 text-sm leading-6 text-[#8a8f98]">Build the public case study separately from the internal workspace.</p></div><Link to={`/teams/${teamSlug}/projects/${projectSlug}/showcase`} className="team-button-secondary"><Palette className="h-4 w-4" /> Open editor</Link></div></section><section className="mt-6 rounded-xl border border-[#23252a] bg-[#0f1011] p-5 sm:p-7"><h2 className="text-lg font-medium">Project lifecycle</h2><p className="mt-2 text-sm leading-6 text-[#8a8f98]">Current status: <span className="capitalize text-[#d0d6e0]">{project.status}</span>. Completion captures a bounded evidence snapshot for durable attribution.</p><div className="mt-5 flex flex-wrap gap-2">{project.status === "planning" ? <button disabled={saving} onClick={() => transition("active")} className="team-button-primary"><CheckCircle2 className="h-4 w-4" /> Start project</button> : null}{project.status === "active" && project.viewer_permissions.complete_project ? <button disabled={saving} onClick={() => transition("completed")} className="team-button-primary"><CheckCircle2 className="h-4 w-4" /> Complete project</button> : null}{project.status === "completed" && project.viewer_permissions.complete_project ? <button disabled={saving} onClick={() => transition("active")} className="team-button-secondary"><RotateCcw className="h-4 w-4" /> Reopen project</button> : null}{project.viewer_permissions.archive_project ? <button disabled={saving} onClick={() => setArchiveOpen(true)} className="team-button-danger"><Archive className="h-4 w-4" /> Archive project</button> : null}</div></section></main>{archiveOpen ? <ConfirmActionDialog title="Archive this project?" description="The project workspace will become unavailable, while its structured history remains in MongoDB." confirmLabel="Archive project" destructive busy={saving} onClose={() => setArchiveOpen(false)} onConfirm={archive} /> : null}</TeamShell>;
-};
+export default function ProjectSettingsPage() {
+  const { teamSlug, projectSlug } = useParams();
+  const { user } = useAuth();
+  return <ProjectSettings key={[teamSlug, projectSlug, user?.id].join(":")} {...{ teamSlug, projectSlug }} />;
+}
 
-const Field = ({ label, value, onChange, ...props }) => <label><span className="team-label">{label}</span><input {...props} value={value} onChange={(event) => onChange(event.target.value)} className="team-input" /></label>;
+const formFor = (item) => ({
+  name: item.name, slug: item.slug, tagline: item.tagline || "", description: item.description || "", visibility: item.visibility,
+  startDate: item.start_date?.slice(0, 10) || "", targetDate: item.target_date?.slice(0, 10) || "", demoUrl: item.demo_url || "",
+  tags: (item.tags || []).join(", "), skills: item.skills || [],
+});
 
-export default ProjectSettingsPage;
+function ProjectSettings({ teamSlug, projectSlug }) {
+  const navigate = useNavigate();
+  const projectPath = `/teams/${teamSlug}/projects/${projectSlug}`;
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const pending = useRef(false);
+  const closeArchive = useCallback(() => { if (!pending.current) setArchiveOpen(false); }, []);
+  const fetchSettings = useCallback(async (signal) => {
+    const { data: { data } } = await api.get(`/projects/by-slug/${teamSlug}/${projectSlug}`, { signal });
+    return data.viewer_permissions?.view_settings ? data : { restricted: true };
+  }, [projectSlug, teamSlug]);
+  const resource = useWorkspaceLoader(fetchSettings, { keepData: true, fallback: "Project settings could not be loaded" });
+  const project = resource.data;
+  const form = draft || (project && !project.restricted ? formFor(project) : null);
+
+  function set(key, value) {
+    setDraft((current) => ({ ...(current || form), [key]: value }));
+  }
+  async function run(request, message, onSuccess) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const response = await request();
+      toast.success(response.data.message || message);
+      if (onSuccess) await onSuccess(response.data.data);
+      else await resource.refresh();
+    } catch (error) {
+      toast.error(apiError(error));
+      if ([403, 404].includes(error.response?.status)) {
+        setDraft(null);
+        setArchiveOpen(false);
+        await resource.refresh();
+      }
+    } finally { pending.current = false; setBusy(false); }
+  }
+  function save(event) {
+    event.preventDefault();
+    const { skills, ...values } = form;
+    run(() => api.patch(`/projects/${project.id}`, {
+      ...values, startDate: values.startDate || null, targetDate: values.targetDate || null, demoUrl: values.demoUrl || null,
+      tags: values.tags.split(",").map((item) => item.trim()).filter(Boolean), skillIds: skills.map((skill) => skill.id),
+    }), "Project updated", async (updated) => {
+      setDraft((current) => current === draft ? null : current);
+      if (updated.slug !== projectSlug) navigate(`/teams/${teamSlug}/projects/${updated.slug}/settings`, { replace: true });
+      else await resource.refresh();
+    });
+  }
+
+  return <TeamShell><main className="market-dashboard collab-page">
+    <Link to={projectPath} className="market-section-link">Back to project</Link>
+    <header><h1 className="collab-settings-title">Project settings</h1>{project?.name && <p className="collab-muted">{project.name}</p>}</header>
+    <DashboardResult resource={resource} label="Project settings">{(item) => {
+      if (item.restricted) return <p role="alert">Project management access is required.</p>;
+      const permissions = item.viewer_permissions;
+      const privateTeam = item.team?.visibility === "private";
+      return <div className="collab-settings">
+        <nav className="collab-subnav" aria-label="Project settings sections">
+          {permissions.edit_project && <a href="#metadata">Project information</a>}
+          {permissions.manage_repositories && <a href="#repositories">Repositories</a>}
+          {permissions.manage_showcase && <a href="#showcase">Showcase</a>}
+          <a href="#lifecycle">Lifecycle</a>
+        </nav>
+        {permissions.edit_project && <section id="metadata" aria-label="Project information"><DashboardSection title="Project information">
+          <form className="collab-section-body" onSubmit={save}>
+            <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+              <Field label="Project name" value={form.name} required onChange={(value) => set("name", value)} />
+              <Field label="Slug" value={form.slug} required onChange={(value) => set("slug", value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
+              <div className="sm:col-span-2"><Field label="Tagline" value={form.tagline} onChange={(value) => set("tagline", value)} /></div>
+              <label className="sm:col-span-2"><span className="team-label">Description</span><textarea className="team-input min-h-28 resize-y" value={form.description} onChange={(event) => set("description", event.target.value)} /></label>
+              <label><span className="team-label">Visibility</span><select className="team-input" disabled={privateTeam} value={privateTeam ? "team" : form.visibility} onChange={(event) => set("visibility", event.target.value)}>
+                <option value="team">Team only</option><option value="public">Public summary</option>
+              </select>{privateTeam && <small className="collab-muted">This project belongs to a private team.</small>}</label>
+              <Field label="Demo URL" type="url" value={form.demoUrl} onChange={(value) => set("demoUrl", value)} />
+              <Field label="Start date" type="date" value={form.startDate} onChange={(value) => set("startDate", value)} />
+              <Field label="Target date" type="date" value={form.targetDate} onChange={(value) => set("targetDate", value)} />
+              <div className="sm:col-span-2"><ProjectSkillPicker value={form.skills} onChange={(value) => set("skills", value)} disabled={busy} /></div>
+              <div className="sm:col-span-2"><Field label="Tags" value={form.tags} onChange={(value) => set("tags", value)} /></div>
+            </fieldset>
+            <button type="submit" className="market-button market-primary" disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>
+          </form>
+        </DashboardSection></section>}
+        {permissions.manage_repositories && <section id="repositories" aria-label="Repositories"><RepositorySettings projectId={item.id} onPermissionChange={resource.refresh} /></section>}
+        {permissions.manage_showcase && <section id="showcase" aria-label="Showcase"><DashboardSection title="Public showcase" action={<Link to={projectPath + "/showcase"} className="market-button">Open editor</Link>}>
+          <p className="collab-section-body">Manage the published case study for this project.</p>
+        </DashboardSection></section>}
+        <section id="lifecycle" aria-label="Lifecycle"><DashboardSection title="Project lifecycle">
+          <div className="collab-section-body">
+            <p>Status <strong>{PROJECT_STATUS_LABELS[item.status]}</strong></p>
+            <div className="market-heading-actions">
+              {permissions.complete_project && item.status === "planning" && <button type="button" disabled={busy} className="market-button market-primary" onClick={() => run(() => api.post(`/projects/${item.id}/status`, { status: "active" }), "Project started")}>Start project</button>}
+              {permissions.complete_project && ["active", "completed"].includes(item.status) && <button type="button" disabled={busy} className="market-button" onClick={() => run(() => api.post(`/projects/${item.id}/status`, { status: item.status === "active" ? "completed" : "active" }), "Project status updated")}>{item.status === "active" ? "Complete project" : "Reopen project"}</button>}
+              {permissions.archive_project && <button type="button" disabled={busy} className="team-button-danger" onClick={() => setArchiveOpen(true)}>Archive project</button>}
+            </div>
+          </div>
+        </DashboardSection></section>
+      </div>;
+    }}</DashboardResult>
+  </main>
+  {archiveOpen && project?.viewer_permissions?.archive_project && <ConfirmActionDialog title="Archive this project?"
+    description="The project workspace will become unavailable. Its history will be retained." destructive busy={busy} onClose={closeArchive}
+    confirmLabel="Archive project" onConfirm={() => run(() => api.post(`/projects/${project.id}/archive`), "Project archived", () => navigate(`/teams/${teamSlug}`))} />}
+  </TeamShell>;
+}
+
+function Field({ label, value, onChange, ...props }) {
+  return <label><span className="team-label">{label}</span><input {...props} className="team-input" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
+}

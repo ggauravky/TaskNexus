@@ -1,117 +1,144 @@
-import { useCallback, useEffect, useState } from "react";
-import { Activity, ArrowLeft, Check, Clock3, FolderKanban, Loader2, LockKeyhole, Plus, Settings2, ShieldCheck, UserPlus, UsersRound, X } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
+import { Check, Clock3, Loader2, LockKeyhole, Plus, Settings2, UserPlus, X } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import { DashboardEmpty, DashboardResult, DashboardSection } from "../components/dashboard/DashboardWorkspace";
 import Dialog from "../components/common/Dialog";
 import CreateProjectDialog from "../components/projects/CreateProjectDialog";
 import ProjectCard from "../components/projects/ProjectCard";
 import ConfirmActionDialog from "../components/teams/ConfirmActionDialog";
+import { joinPolicyLabel, MemberAvatar } from "../components/teams/TeamCard";
 import TeamShell from "../components/teams/TeamShell";
+import "../components/layout/collaborationWorkspace.css";
 import { useAuth } from "../context/AuthContext";
+import { useDashboardResource } from "../hooks/useDashboardResource";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import api from "../services/api";
-import { apiError, initials, interestLabel } from "../utils/teams";
+import { apiError, interestLabel } from "../utils/teams";
+import { labelFor } from "../utils/discovery";
 
-const TeamDetailPage = () => {
+export default function TeamDetailPage() {
   const { slug } = useParams();
+  const { user, isAuthenticated } = useAuth();
+  return <TeamDetail key={slug + ":" + (user?.id || "guest")} slug={slug} isAuthenticated={isAuthenticated} />;
+}
+
+function TeamDetail({ slug, isAuthenticated }) {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
-  const [team, setTeam] = useState(null);
-  const [members, setMembers] = useState([]);
-  const [activity, setActivity] = useState([]);
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [acting, setActing] = useState(false);
+  const pending = useRef(false);
   const [requestOpen, setRequestOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [projectOpen, setProjectOpen] = useState(false);
+  const closeRequest = useCallback(() => setRequestOpen(false), []);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
-    try {
-      const detail = await api.get(`/teams/${slug}`);
-      const nextTeam = detail.data.data;
-      setTeam(nextTeam);
-      const memberResponse = await api.get(`/teams/${nextTeam.id}/members`, { params: { limit: 50 } });
-      setMembers(memberResponse.data.data || []);
-      const projectResponse = await api.get(`/teams/${nextTeam.id}/projects`, { params: { limit: 30 } });
-      setProjects(projectResponse.data.data || []);
-      if (nextTeam.viewer_permissions?.view_activity) {
-        const activityResponse = await api.get(`/teams/${nextTeam.id}/activity`, { params: { limit: 20 } });
-        setActivity(activityResponse.data.data || []);
-      } else setActivity([]);
-    } catch (requestError) { setError(apiError(requestError, "Team could not be loaded")); }
-    finally { setLoading(false); }
+  const load = useCallback(async (signal) => {
+    const { data: { data: team } } = await api.get(`/teams/${slug}`, { signal });
+    const [members, projects, activity] = await Promise.all([
+      api.get(`/teams/${team.id}/members`, { params: { limit: 50 }, signal }),
+      api.get(`/teams/${team.id}/projects`, { params: { limit: 30 }, signal }),
+      team.viewer_permissions?.view_activity ? api.get(`/teams/${team.id}/activity`, { params: { limit: 20 }, signal }) : null,
+    ]);
+    return { team, members: members?.data.data || team.members_preview || [], projects: projects.data.data || [],
+      activity: activity?.data.data || [] };
   }, [slug]);
+  const resource = useWorkspaceLoader(load, { keepData: false, fallback: "Team could not be loaded" });
+  const { refresh } = resource;
 
-  useEffect(() => { load(); }, [load]);
-
-  const run = async (request, success) => {
+  async function run(request, success, after) {
+    if (pending.current) return;
+    pending.current = true;
     setActing(true);
-    try { const response = await request(); toast.success(response.data.message || success); await load(); return response; }
-    catch (requestError) { toast.error(apiError(requestError)); return null; }
-    finally { setActing(false); }
-  };
+    try {
+      const response = await request();
+      toast.success(response.data.message || success);
+      if (after) after();
+      else await refresh();
+    } catch (error) {
+      toast.error(apiError(error));
+      if ([403, 404].includes(error.response?.status)) await refresh();
+    } finally { pending.current = false; setActing(false); }
+  }
 
-  const join = () => run(() => api.post(`/teams/${team.id}/join`), "Joined team");
-  const invitation = (action) => run(() => api.post(`/team-invitations/${team.viewer_relationship.invitation_id}/${action}`), `Invitation ${action}ed`);
-  const leave = async () => {
-    const response = await run(() => api.post(`/teams/${team.id}/leave`), "Left team");
-    if (response) { setLeaveOpen(false); navigate("/teams"); }
-  };
-
-  if (loading) return <TeamShell><div className="flex min-h-[70dvh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" aria-label="Loading team" /></div></TeamShell>;
-  if (error || !team) return <TeamShell><main className="mx-auto max-w-3xl px-4 py-24 text-center"><h1 className="text-2xl font-semibold">Team unavailable</h1><p className="mt-3 text-[#8a8f98]">{error}</p><Link to={isAuthenticated ? "/teams" : "/"} className="team-button-primary mt-6">Back to teams</Link></main></TeamShell>;
-
-  const relationship = team.viewer_relationship || { kind: "none" };
-  const role = relationship.role;
-
-  return (
-    <TeamShell>
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-        <Link to="/teams" className="inline-flex items-center gap-2 text-sm text-[#8a8f98] hover:text-white"><ArrowLeft className="h-4 w-4" /> All teams</Link>
-        <section className="mt-6 overflow-hidden rounded-2xl border border-[#23252a] bg-[#0f1011]">
-          <div className={`${team.cover_url ? "h-24 sm:h-32" : "h-16 sm:h-20"} border-b border-[#23252a] bg-[#141516]`}>{team.cover_url ? <img src={team.cover_url} alt="" className="h-full w-full object-cover" /> : null}</div>
-          <div className="p-5 sm:p-8">
-            <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
-              <div className="flex min-w-0 gap-4">
-                {team.avatar_url ? <img src={team.avatar_url} alt="" className="-mt-12 h-20 w-20 shrink-0 rounded-2xl border-4 border-[#0f1011] object-cover sm:h-24 sm:w-24" /> : <span className="team-avatar -mt-12 h-20 w-20 shrink-0 rounded-2xl border-4 border-[#0f1011] text-xl sm:h-24 sm:w-24">{initials(team.name)}</span>}
-                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="text-2xl font-semibold tracking-[-0.035em] sm:text-4xl">{team.name}</h1>{team.visibility === "private" ? <span className="team-chip"><LockKeyhole className="h-3 w-3" /> Private</span> : null}{role ? <span className="team-chip text-[#b7bdf8]"><ShieldCheck className="h-3 w-3" /> {role}</span> : null}</div><p className="mt-2 text-sm text-[#62666d]">/{team.slug}</p><p className="mt-3 max-w-2xl text-sm leading-6 text-[#d0d6e0] sm:text-base">{team.tagline || "A TaskNexus collaboration team."}</p></div>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2"><ViewerActions team={team} isAuthenticated={isAuthenticated} acting={acting} onJoin={join} onRequest={() => setRequestOpen(true)} onInvitation={invitation} onLeave={() => setLeaveOpen(true)} /></div>
+  const current = resource.data;
+  const team = current?.team;
+  const permission = team?.viewer_permissions || {};
+  const teamOpenings = useDashboardResource(`/teams/${team?.id}/openings`, { enabled: Boolean(isAuthenticated && team), params: { status: "open" } });
+  return <TeamShell>
+    <main className="market-dashboard collab-page">
+      <Link to={isAuthenticated ? "/teams" : "/"} className="market-section-link">{isAuthenticated ? "All teams" : "TaskNexus home"}</Link>
+      {!team && <h1 className="collab-settings-title">{resource.loading ? "Team workspace" : "Team unavailable"}</h1>}
+      <DashboardResult resource={resource} label="Team workspace">{({ team, members, projects, activity }) => (
+        <div className="collab-stack">
+          {team.cover_url && <img src={team.cover_url} alt="" width="1200" height="122" className="collab-cover" />}
+          <header className="market-heading">
+            <div className="collab-record-title">
+              <MemberAvatar name={team.name} src={team.avatar_url} />
+              <div><h1>{team.name}</h1>{team.tagline && <p className="collab-muted">{team.tagline}</p>}</div>
             </div>
-            <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#23252a] pt-5 text-sm text-[#8a8f98]"><span className="flex items-center gap-1.5"><UsersRound className="h-4 w-4" /> {team.member_count} members</span><span className="capitalize">{team.join_policy.replace("_", " ")}</span>{(team.primary_interests || []).map((item) => <span key={item} className="team-chip">{interestLabel(item)}</span>)}</div>
+            <div className="market-heading-actions">
+              <ViewerActions team={team} isAuthenticated={isAuthenticated} acting={acting}
+                onJoin={() => run(() => api.post(`/teams/${team.id}/join`), "Joined team")}
+                onInvitation={(action) => run(() => api.post(`/team-invitations/${team.viewer_relationship.invitation_id}/${action}`), action === "accept" ? "Invitation accepted" : "Invitation declined")}
+                onRequest={() => setRequestOpen(true)} onLeave={() => setLeaveOpen(true)} />
+            </div>
+          </header>
+          <dl className="collab-facts">
+            <div><dt>Visibility</dt><dd className="capitalize">{team.visibility}</dd></div>
+            <div><dt>Joining</dt><dd>{joinPolicyLabel[team.join_policy]}</dd></div>
+            {team.viewer_relationship?.role && <div><dt>Your role</dt><dd className="capitalize">{team.viewer_relationship.role}</dd></div>}
+            {Number.isFinite(team.member_count) && <div><dt>Members</dt><dd>{team.member_count}</dd></div>}
+            {team.owner?.display_name && <div><dt>Owner</dt><dd>{team.owner.display_name}</dd></div>}
+          </dl>
+          {team.description && <p className="whitespace-pre-wrap break-words">{team.description}</p>}
+          {team.primary_interests?.length > 0 && <p className="collab-muted">{team.primary_interests.map(interestLabel).join(", ")}</p>}
+          <div className="collab-split">
+            <div className="collab-stack">
+              <DashboardSection title="Projects" action={permission.create_projects && <button type="button" className="market-button" onClick={() => setProjectOpen(true)}><Plus size={15} aria-hidden="true" /> Create project</button>}>
+                {projects.length ? <ul className="collab-list">{projects.map((project) => <li key={project.id}><ProjectCard project={project} /></li>)}</ul> : <DashboardEmpty title="No visible projects." />}
+              </DashboardSection>
+              {isAuthenticated && <DashboardSection title="Openings" action={permission.manage_openings && <Link className="market-section-link" to={`/teams/${slug}/settings#openings`}>Manage openings</Link>}>
+                <DashboardResult resource={teamOpenings} label="Openings">{({ data }) => data?.some(({ status }) => status === "open") ? <ul className="collab-list">{data.filter(({ status }) => status === "open").map((opening) => <li className="collab-section-body" key={opening.id}>
+                  <h3 className="font-semibold">{opening.title}</h3><p className="collab-muted">{labelFor(opening.role)}</p>
+                  {opening.description && <p className="whitespace-pre-wrap">{opening.description}</p>}
+                </li>)}</ul> : <DashboardEmpty title="No open roles." />}</DashboardResult>
+              </DashboardSection>}
+            </div>
+            <div className="collab-stack">
+              <DashboardSection title={permission.view_members ? "Members" : "Public member profiles"}>
+                {members.some(({ profile }) => profile) ? <ul className="collab-list">{members.filter(({ profile }) => profile).map(({ id, profile, role }) => (
+                  <li key={id} className="collab-section-body"><div className="collab-record-title">
+                    <MemberAvatar name={profile.display_name} src={profile.avatar_url} />
+                    <div><p>{profile.display_name}</p>{role && <p className="collab-muted capitalize">{role}</p>}</div>
+                  </div></li>
+                ))}</ul> : <DashboardEmpty title="No visible profiles." />}
+              </DashboardSection>
+              {permission.view_activity && <DashboardSection title="Recent activity">
+                {activity.length ? <div className="collab-section-body"><ol className="collab-timeline">
+                  {activity.map((item) => <li key={item.id}>{item.actor?.display_name && <strong>{item.actor.display_name} </strong>}
+                    {String(item.type).replaceAll("_", " ")}{item.created_at && <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>}
+                  </li>)}</ol></div> : <DashboardEmpty title="No activity yet." />}
+              </DashboardSection>}
+            </div>
           </div>
-        </section>
-
-        <div className="mt-8 grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-8">
-            <TeamSection title="About"><p className="whitespace-pre-wrap text-sm leading-7 text-[#d0d6e0]">{team.description || "This team has not added a detailed description yet."}</p></TeamSection>
-            <TeamSection title="Projects" action={team.viewer_permissions?.create_projects ? <button type="button" onClick={() => setProjectOpen(true)} className="team-button-primary"><Plus className="h-4 w-4" /> Create project</button> : null}>
-              {projects.length ? <div className="grid gap-4 lg:grid-cols-2">{projects.map((project) => <ProjectCard key={project.id} project={project} />)}</div> : <div className="rounded-xl border border-dashed border-[#34343a] px-5 py-10 text-center"><FolderKanban className="mx-auto h-6 w-6 text-[#62666d]" /><h3 className="mt-3 text-sm font-medium text-[#d0d6e0]">No visible projects yet</h3><p className="mt-2 text-sm text-[#62666d]">The Team owner or an admin can create the first workspace.</p></div>}
-            </TeamSection>
-            <TeamSection title="Members" action={<span className="text-xs text-[#62666d]">Safe profile summaries only</span>}>
-              <div className="divide-y divide-[#23252a]">{members.map((member) => <MemberItem key={member.id} member={member} />)}</div>
-            </TeamSection>
-          </div>
-          <aside className="space-y-8">
-            {team.viewer_permissions?.view_activity ? <TeamSection title="Recent activity"><div className="space-y-4">{activity.length ? activity.map((item) => <ActivityItem key={item.id} item={item} />) : <p className="text-sm text-[#62666d]">No activity yet.</p>}</div></TeamSection> : <TeamSection title="Activity"><p className="text-sm leading-6 text-[#8a8f98]">Activity is visible to active team members.</p></TeamSection>}
-            <TeamSection title="Team owner"><div className="flex items-center gap-3"><PersonAvatar profile={team.owner} /><div><p className="text-sm font-medium">{team.owner?.display_name || "Team owner"}</p>{team.owner?.username ? <p className="text-xs text-[#62666d]">@{team.owner.username}</p> : null}</div></div></TeamSection>
-          </aside>
         </div>
-      </main>
-      {requestOpen ? <JoinRequestDialog team={team} onClose={() => setRequestOpen(false)} onSent={async () => { setRequestOpen(false); await load(); }} /> : null}
-      {leaveOpen ? <ConfirmActionDialog title="Leave this team?" description="Your membership will become inactive. You can only return through the team’s current join policy." confirmLabel="Leave team" destructive busy={acting} onClose={() => setLeaveOpen(false)} onConfirm={leave} /> : null}
-      {projectOpen ? <CreateProjectDialog team={team} onClose={() => setProjectOpen(false)} onCreated={(project) => navigate(`/teams/${team.slug}/projects/${project.slug}`)} /> : null}
-    </TeamShell>
-  );
-};
+      )}</DashboardResult>
+    </main>
+    {team && requestOpen && <JoinRequestDialog team={team} onClose={closeRequest} onSent={() => { closeRequest(); refresh(); }} />}
+    {team && leaveOpen && <ConfirmActionDialog title="Leave this team?" description="Your membership will become inactive. You can return through the team’s current join policy."
+      confirmLabel="Leave team" destructive busy={acting} onClose={() => { if (!pending.current) setLeaveOpen(false); }}
+      onConfirm={() => run(() => api.post(`/teams/${team.id}/leave`), "Left team", () => navigate("/teams"))} />}
+    {team && permission.create_projects && projectOpen && <CreateProjectDialog team={team} onClose={() => setProjectOpen(false)}
+      onCreated={(project) => navigate(`/teams/${team.slug}/projects/${project.slug}`)} />}
+  </TeamShell>;
+}
 
 const ViewerActions = ({ team, isAuthenticated, acting, onJoin, onRequest, onInvitation, onLeave }) => {
   const relationship = team.viewer_relationship?.kind;
+  if (!isAuthenticated && team.join_policy === "invite_only") return <span className="collab-status">Invitation required</span>;
   if (!isAuthenticated) return <Link to="/login" className="team-button-primary">Sign in to join</Link>;
   if (relationship === "invited") return <><button disabled={acting} onClick={() => onInvitation("decline")} className="team-button-secondary">Decline</button><button disabled={acting} onClick={() => onInvitation("accept")} className="team-button-primary"><Check className="h-4 w-4" /> Accept invitation</button></>;
-  if (relationship === "pending_request") return <button type="button" disabled className="team-button-secondary"><Clock3 className="h-4 w-4" /> Request pending</button>;
+  if (relationship === "pending_request") return <Link to="/teams?tab=requests" className="team-button-secondary"><Clock3 className="h-4 w-4" aria-hidden="true" /> Request pending</Link>;
   if (relationship === "member") return <>{team.viewer_permissions?.edit_team ? <Link to={`/teams/${team.slug}/settings`} className="team-button-primary"><Settings2 className="h-4 w-4" /> Manage team</Link> : null}{team.viewer_relationship.role !== "owner" ? <button disabled={acting} onClick={onLeave} className="team-button-secondary">Leave team</button> : null}</>;
   if (team.join_policy === "open") return <button disabled={acting} onClick={onJoin} className="team-button-primary"><UserPlus className="h-4 w-4" /> Join team</button>;
   if (team.join_policy === "request") return <button disabled={acting} onClick={onRequest} className="team-button-primary"><UserPlus className="h-4 w-4" /> Request to join</button>;
@@ -120,13 +147,8 @@ const ViewerActions = ({ team, isAuthenticated, acting, onJoin, onRequest, onInv
 
 const JoinRequestDialog = ({ team, onClose, onSent }) => {
   const [message, setMessage] = useState(""); const [saving, setSaving] = useState(false);
-  const submit = async (event) => { event.preventDefault(); setSaving(true); try { await api.post(`/teams/${team.id}/join-requests`, { message }); toast.success("Join request sent"); onSent(); } catch (error) { toast.error(apiError(error)); } finally { setSaving(false); } };
-  return <Dialog onClose={onClose} titleId="join-request-title" descriptionId="join-request-copy" panelClassName="max-w-lg !border-[#34343a] !bg-[#0f1011] !shadow-none"><form onSubmit={submit} className="p-5 sm:p-6"><div className="flex items-start justify-between gap-3"><div><h2 id="join-request-title" className="text-xl font-semibold text-[#f7f8f8]">Request to join {team.name}</h2><p id="join-request-copy" className="mt-2 text-sm leading-6 text-[#8a8f98]">Add a short note about how you hope to contribute. It is optional.</p></div><button type="button" onClick={onClose} className="team-icon-button" aria-label="Close"><X className="h-4 w-4" /></button></div><label className="mt-5 block"><span className="team-label">Message</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} maxLength={500} className="team-input min-h-28 resize-y" /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={onClose} className="team-button-secondary">Cancel</button><button disabled={saving} className="team-button-primary">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Send request</button></div></form></Dialog>;
+  const pending = useRef(false);
+  const close = useCallback(() => { if (!pending.current) onClose(); }, [onClose]);
+  const submit = async (event) => { event.preventDefault(); if (pending.current) return; pending.current = true; setSaving(true); try { await api.post(`/teams/${team.id}/join-requests`, { message }); toast.success("Join request sent"); onSent(); } catch (error) { toast.error(apiError(error)); } finally { pending.current = false; setSaving(false); } };
+  return <Dialog onClose={close} titleId="join-request-title" descriptionId="join-request-copy" panelClassName="market-dialog collab-dialog max-w-lg"><form onSubmit={submit} className="p-5 sm:p-6"><div className="flex items-start justify-between gap-3"><div><h2 id="join-request-title" className="text-xl font-semibold text-[#f7f8f8]">Request to join {team.name}</h2><p id="join-request-copy" className="mt-2 text-sm leading-6 text-[#8a8f98]">Add a short note about how you hope to contribute. It is optional.</p></div><button type="button" onClick={close} className="team-icon-button" aria-label="Close"><X className="h-4 w-4" /></button></div><label className="mt-5 block"><span className="team-label">Message</span><textarea value={message} onChange={(event) => setMessage(event.target.value)} maxLength={500} className="team-input min-h-28 resize-y" /></label><div className="mt-5 flex justify-end gap-2"><button type="button" onClick={close} className="team-button-secondary">Cancel</button><button disabled={saving} className="team-button-primary">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Send request</button></div></form></Dialog>;
 };
-
-const TeamSection = ({ title, action, children }) => <section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5 sm:p-6"><div className="mb-5 flex items-center justify-between gap-4"><h2 className="text-lg font-medium tracking-[-0.02em]">{title}</h2>{action}</div>{children}</section>;
-const PersonAvatar = ({ profile }) => profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover" /> : <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[#34343a] bg-[#18191a] text-xs font-medium">{initials(profile?.display_name)}</span>;
-const MemberItem = ({ member }) => <div className="flex items-center justify-between gap-4 py-4 first:pt-0 last:pb-0"><div className="flex min-w-0 items-center gap-3"><PersonAvatar profile={member.profile} /><div className="min-w-0"><p className="truncate text-sm font-medium">{member.profile?.display_name || "TaskNexus member"}</p><p className="truncate text-xs text-[#8a8f98]">{member.profile?.headline || (member.profile?.username ? `@${member.profile.username}` : "Private professional profile")}</p></div></div><span className="team-chip capitalize">{member.role}</span></div>;
-const ActivityItem = ({ item }) => <div className="flex gap-3"><span className="team-section-icon h-8 w-8"><Activity className="h-3.5 w-3.5" /></span><div><p className="text-sm text-[#d0d6e0]"><span className="font-medium text-[#f7f8f8]">{item.actor?.display_name || "A member"}</span> {String(item.type).replaceAll("_", " ")}</p><p className="mt-1 text-xs text-[#62666d]">{new Date(item.created_at).toLocaleDateString()}</p></div></div>;
-
-export default TeamDetailPage;

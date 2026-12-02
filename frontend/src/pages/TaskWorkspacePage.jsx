@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarClock, Loader2, Play, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import api from "../services/api";
+import { DashboardResult } from "../components/dashboard/DashboardWorkspace";
+import { financialValue, TaskStatus } from "../components/dashboard/MarketplaceRecords";
+import "../components/layout/collaborationWorkspace.css";
 import { useAuth } from "../context/AuthContext";
 import useRealtimeEvents from "../hooks/useRealtimeEvents";
-import Loading from "../components/common/Loading";
-import StatusBadge from "../components/common/StatusBadge";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import TaskWorkspaceTabs from "../components/tasks/TaskWorkspaceTabs";
 import TaskOverview from "../components/tasks/TaskOverview";
 import TaskWork from "../components/tasks/TaskWork";
@@ -18,153 +20,118 @@ import { dashboardFor } from "../utils/teams";
 import { shouldClearWorkspaceForStatus } from "../utils/taskWorkspacePermissions";
 
 const TABS = Object.freeze([
-  { id: "overview", label: "Overview" },
-  { id: "work", label: "Work" },
-  { id: "delivery", label: "Delivery" },
-  { id: "discussion", label: "Discussion" },
-  { id: "activity", label: "Activity" },
+  { id: "overview", label: "Overview" }, { id: "work", label: "Work" }, { id: "delivery", label: "Delivery" },
+  { id: "discussion", label: "Discussion" }, { id: "activity", label: "Activity" },
 ]);
 const TAB_IDS = new Set(TABS.map((tab) => tab.id));
 const TASK_EVENTS = Object.freeze([
-  "task.updated",
-  "task.status_changed",
-  "task.progress.updated",
-  "task.comment.created",
-  "task.subtask.created",
-  "task.subtask.updated",
-  "task.subtask.deleted",
-  "review.new",
+  "task.updated", "task.status_changed", "task.progress.updated", "task.comment.created",
+  "task.subtask.created", "task.subtask.updated", "task.subtask.deleted", "review.new",
 ]);
-const PRIMARY_ACTIONS = Object.freeze({
-  start_work: { label: "Start work", tab: null },
-  update_progress: { label: "Update progress", tab: "work" },
-  submit_work: { label: "Submit work", tab: "delivery" },
-  resubmit_work: { label: "Submit revision", tab: "delivery" },
-  approve_delivery: { label: "Review delivery", tab: "delivery" },
-  request_revision: { label: "Review delivery", tab: "delivery" },
-  rate_freelancer: { label: "Rate freelancer", tab: "delivery" },
-});
+const PRIMARY_ACTIONS = new Map([
+  ["start_work", { label: "Start work" }], ["update_progress", { label: "Update progress", tab: "work" }],
+  ["submit_work", { label: "Submit work", tab: "delivery" }], ["resubmit_work", { label: "Submit revision", tab: "delivery" }],
+  ["approve_delivery", { label: "Review delivery", tab: "delivery" }], ["request_revision", { label: "Review delivery", tab: "delivery" }],
+  ["rate_freelancer", { label: "Rate freelancer", tab: "delivery" }],
+]);
 
-const TaskWorkspacePage = () => {
+export default function TaskWorkspacePage() {
   const { taskId } = useParams();
+  const { user } = useAuth();
+  return <TaskWorkspace key={taskId + ":" + user?.id} taskId={taskId} role={user?.role} />;
+}
+
+function TaskWorkspace({ taskId, role }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
-  const [workspace, setWorkspace] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-  const [statusCode, setStatusCode] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
-  const requestedTab = searchParams.get("tab") || "overview";
-  const activeTab = TAB_IDS.has(requestedTab) ? requestedTab : "overview";
-
-  const loadWorkspace = useCallback(async ({ silent = false, signal } = {}) => {
-    if (silent) setRefreshing(true);
-    else setLoading(true);
-    setError("");
-    setStatusCode(null);
-    try {
-      const response = await api.get(`/tasks/${taskId}/workspace`, { signal });
-      setWorkspace(response.data?.data || null);
-    } catch (requestError) {
-      if (requestError?.code !== "ERR_CANCELED") {
-        const nextStatusCode = requestError?.response?.status || null;
-        if (shouldClearWorkspaceForStatus(nextStatusCode)) setWorkspace(null);
-        setStatusCode(nextStatusCode);
-        setError(apiError(requestError, "Task workspace could not be loaded"));
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [taskId]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setWorkspace(null);
-    loadWorkspace({ signal: controller.signal });
-    return () => controller.abort();
-  }, [loadWorkspace]);
+  const pending = useRef(false);
+  const [collaborationVersion, setCollaborationVersion] = useState(0);
+  const leaving = useRef(false);
+  const load = useCallback(async (signal) => (await api.get(`/tasks/${taskId}/workspace`, { signal })).data.data, [taskId]);
+  const resource = useWorkspaceLoader(load, { keepData: true, keepOnError: true, fallback: "Task workspace could not be loaded" });
+  const { data: workspace, refresh, status } = resource;
+  const verifyAccess = useCallback(() => refresh({ discard: true }), [refresh]);
+  const requested = searchParams.get("tab");
+  const activeTab = TAB_IDS.has(requested) ? requested : "overview";
 
   useRealtimeEvents(useCallback((event) => {
     const eventTaskId = event?.payload?.taskId || event?.payload?.task_id;
-    if (eventTaskId === taskId) loadWorkspace({ silent: true });
-  }, [loadWorkspace, taskId]), TASK_EVENTS);
+    if (eventTaskId === taskId && !leaving.current && !shouldClearWorkspaceForStatus(status)) {
+      refresh();
+      setCollaborationVersion((version) => version + 1);
+    }
+  }, [refresh, status, taskId]), TASK_EVENTS);
 
-  const changeTab = (tab) => setSearchParams(tab === "overview" ? {} : { tab }, { replace: true });
+  function changeTab(tab) {
+    if (tab === activeTab || !TAB_IDS.has(tab)) return;
+    setSearchParams((previous) => {
+      const query = new URLSearchParams(previous);
+      if (tab === "overview") query.delete("tab");
+      else query.set("tab", tab);
+      return query;
+    });
+  }
 
-  const mutate = async (key, request, success, { refresh = true, onSuccess } = {}) => {
-    if (pendingAction) return;
+  async function mutate(key, request, success) {
+    if (pending.current || !workspace?.available_actions?.includes(key)) return false;
+    pending.current = true;
     setPendingAction(key);
     try {
       await request();
       toast.success(success);
-      if (onSuccess) await onSuccess();
-      if (refresh) await loadWorkspace({ silent: true });
-    } catch (requestError) {
-      toast.error(apiError(requestError));
-    } finally {
-      setPendingAction("");
-    }
-  };
-
-  const primaryActionKey = useMemo(
-    () => workspace?.available_actions?.find((action) => PRIMARY_ACTIONS[action]) || null,
-    [workspace?.available_actions],
-  );
-  const primaryAction = primaryActionKey ? PRIMARY_ACTIONS[primaryActionKey] : null;
-
-  const runPrimaryAction = () => {
-    if (!primaryActionKey) return;
-    if (primaryAction?.tab) {
-      changeTab(primaryAction.tab);
-      return;
-    }
-    if (primaryActionKey === "start_work") {
-      mutate("start_work", () => api.put(`/freelancer/tasks/${taskId}/start`), "Work started");
-    }
-  };
-
-  if (loading && !workspace) return <Loading text="Loading task workspace..." />;
-
-  if (error && !workspace) {
-    const forbidden = statusCode === 403;
-    const missing = statusCode === 404;
-    return <main className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 lg:px-8"><section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-6 sm:p-8"><p className="team-eyebrow">Marketplace task</p><h1 className="mt-2 text-2xl font-semibold text-[#f7f8f8]">{forbidden ? "Workspace access denied" : missing ? "Task not found" : "Workspace unavailable"}</h1><p className="mt-3 text-sm leading-6 text-[#8a8f98]">{error}</p><div className="mt-6 flex flex-wrap gap-2"><Link to={dashboardFor(user?.role)} className="team-button-secondary"><ArrowLeft className="h-4 w-4" />Back to workspace</Link>{!forbidden && !missing ? <button type="button" onClick={() => loadWorkspace()} className="team-button-primary">Try again</button> : null}</div></section></main>;
+      if (key === "return_task") {
+        leaving.current = true;
+        resource.cancel();
+        navigate(dashboardFor(role), { replace: true });
+      } else await refresh();
+      return true;
+    } catch (error) {
+      toast.error(apiError(error));
+      if (shouldClearWorkspaceForStatus(error.response?.status)) await verifyAccess();
+      return false;
+    } finally { pending.current = false; setPendingAction(""); }
   }
 
-  if (!workspace) return null;
-  const task = workspace.task;
-
-  return (
-    <main className="mx-auto w-full max-w-[1440px] px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <Link to={dashboardFor(user?.role)} className="mb-5 inline-flex items-center gap-2 text-sm text-[#8a8f98] hover:text-[#f7f8f8]"><ArrowLeft className="h-4 w-4" />Back to workspace</Link>
-      <header className="rounded-xl border border-[#23252a] bg-[#0f1011] p-4 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2"><StatusBadge status={task.status} /><span className="team-chip">{task.task_id}</span>{refreshing ? <span className="inline-flex items-center gap-1 text-xs text-[#62666d]"><RefreshCw className="h-3 w-3 animate-spin" />Refreshing</span> : null}</div>
-            <h1 className="mt-3 break-words text-2xl font-semibold tracking-[-0.04em] text-[#f7f8f8] sm:text-3xl lg:text-4xl">{taskTitle(task)}</h1>
-            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#8a8f98]"><span>Client: {workspace.participants.client?.name || "Client"}</span><span>Freelancer: {workspace.participants.freelancer?.name || "Not assigned"}</span><span className="inline-flex items-center gap-1.5"><CalendarClock className="h-4 w-4" />{formatDate(taskDeadline(task))}</span></div>
-          </div>
-          {primaryAction ? <button type="button" onClick={runPrimaryAction} disabled={Boolean(pendingAction)} className="team-button-primary shrink-0">{pendingAction === primaryActionKey ? <Loader2 className="h-4 w-4 animate-spin" /> : primaryActionKey === "start_work" ? <Play className="h-4 w-4" /> : null}{primaryAction.label}</button> : null}
+  const primaryKey = workspace?.available_actions?.find((action) => PRIMARY_ACTIONS.has(action));
+  const primary = PRIMARY_ACTIONS.get(primaryKey);
+  const task = workspace?.task;
+  return <main className="market-dashboard collab-page marketplace-task">
+    <Link to={dashboardFor(role)} className="market-section-link">Back to workspace</Link>
+    {!task && <h1 className="collab-settings-title">{status === 403 ? "Workspace access denied" : status === 404 ? "Task not found" : "Task workspace"}</h1>}
+    {task && <>
+      <header className="market-heading">
+        <div><p className="collab-muted" translate="no">{task.task_id}</p><h1>{taskTitle(task)}</h1></div>
+        <div className="market-heading-actions">
+          {primary && primary.tab !== activeTab && <button type="button" className="market-button market-primary" disabled={Boolean(pendingAction)}
+            onClick={() => primary.tab ? changeTab(primary.tab) : mutate("start_work", () => api.put(`/freelancer/tasks/${taskId}/start`), "Work started")}>
+            {pendingAction === primaryKey ? "Starting…" : primary.label}
+          </button>}
+          <button type="button" className="market-button market-icon-button" aria-label="Refresh task workspace" title="Refresh task workspace" disabled={resource.loading} onClick={refresh}>
+            <RefreshCw size={16} aria-hidden="true" className={resource.loading ? "market-spinning" : undefined} />
+          </button>
         </div>
       </header>
-
-      <div className="mt-5 rounded-xl border border-[#23252a] bg-[#0f1011]">
-        <TaskWorkspaceTabs tabs={TABS} activeTab={activeTab} onChange={changeTab} />
-        <section role="tabpanel" id={`task-workspace-panel-${activeTab}`} aria-labelledby={`task-workspace-tab-${activeTab}`} className="p-3 sm:p-5 lg:p-6">
-          {activeTab === "overview" ? <TaskOverview workspace={workspace} /> : null}
-          {activeTab === "work" ? <TaskWork workspace={workspace} pendingAction={pendingAction} onProgress={(payload) => mutate("update_progress", () => api.put(`/freelancer/tasks/${taskId}/progress`, payload), "Progress updated")} onReturnTask={() => mutate("return_task", () => api.put(`/freelancer/tasks/${taskId}/cancel`), "Task returned to marketplace", { refresh: false, onSuccess: () => { setWorkspace(null); navigate(dashboardFor(user?.role), { replace: true }); } })} /> : null}
-          {activeTab === "delivery" ? <TaskDelivery workspace={workspace} onWorkspaceChanged={() => loadWorkspace({ silent: true })} /> : null}
-          {activeTab === "discussion" ? <TaskDiscussion workspace={workspace} /> : null}
-          {activeTab === "activity" ? <TaskActivity task={task} /> : null}
-        </section>
+      <dl className="collab-facts">
+        <div><dt>Status</dt><dd><TaskStatus status={task.status} /></dd></div>
+        {taskDeadline(task) && <div><dt>Deadline</dt><dd><time dateTime={taskDeadline(task)}>{formatDate(taskDeadline(task))}</time></dd></div>}
+        {task.task_details?.budget != null && <div><dt>Budget</dt><dd>{financialValue(task.task_details.budget, false)}</dd></div>}
+        {workspace.progress?.percentage != null && <div><dt>Progress</dt><dd>{workspace.progress.percentage}%</dd></div>}
+        {workspace.participants?.client?.name && <div><dt>Client</dt><dd>{workspace.participants.client.name}</dd></div>}
+        {workspace.participants?.freelancer?.name && <div><dt>Freelancer</dt><dd>{workspace.participants.freelancer.name}</dd></div>}
+      </dl>
+      <TaskWorkspaceTabs tabs={TABS} activeTab={activeTab} onChange={changeTab} />
+    </>}
+    <DashboardResult resource={resource} label="Task workspace">{(current) => (
+      <div role="tabpanel" id={`task-workspace-panel-${activeTab}`} aria-labelledby={`task-workspace-tab-${activeTab}`} tabIndex={0}>
+        {activeTab === "overview" && <TaskOverview workspace={current} />}
+        {activeTab === "work" && <TaskWork workspace={current} pendingAction={pendingAction} onWorkspaceChanged={refresh} refreshKey={collaborationVersion}
+          onProgress={(payload) => mutate("update_progress", () => api.put(`/freelancer/tasks/${taskId}/progress`, payload), "Progress updated")}
+          onReturnTask={() => mutate("return_task", () => api.put(`/freelancer/tasks/${taskId}/cancel`), "Task returned to marketplace")} />}
+        {activeTab === "delivery" && <TaskDelivery workspace={current} onWorkspaceChanged={refresh} onPermissionChange={refresh} />}
+        {activeTab === "discussion" && <TaskDiscussion workspace={current} onWorkspaceChanged={refresh} refreshKey={collaborationVersion} />}
+        {activeTab === "activity" && <TaskActivity workspace={current} onWorkspaceChanged={refresh} refreshKey={collaborationVersion} />}
       </div>
-    </main>
-  );
-};
-
-export default TaskWorkspacePage;
+    )}</DashboardResult>
+  </main>;
+}

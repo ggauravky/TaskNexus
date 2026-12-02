@@ -15,8 +15,8 @@ const TaskWorkspaceTabs = ({ tabs, activeTab, onChange }) => {
   };
 
   return (
-    <div className="overflow-x-auto border-b border-[#23252a]" aria-label="Task workspace sections">
-      <div role="tablist" className="flex min-w-max gap-1 px-1">
+    <div className="collab-task-tabs" aria-label="Task workspace sections">
+      <div role="tablist" className="market-tabs">
         {tabs.map((tab, index) => (
           <button
             key={tab.id}
@@ -29,7 +29,7 @@ const TaskWorkspaceTabs = ({ tabs, activeTab, onChange }) => {
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => onChange(tab.id)}
             onKeyDown={(event) => activateFromKeyboard(event, index)}
-            className={`border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4 ${activeTab === tab.id ? "border-[#828fff] text-[#f7f8f8]" : "border-transparent text-[#8a8f98] hover:text-[#d0d6e0]"}`}
+            className="collab-task-tab"
           >
             {tab.label}
           </button>
