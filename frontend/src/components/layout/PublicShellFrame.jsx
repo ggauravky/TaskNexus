@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Briefcase, CalendarRange, HeartHandshake, History, LayoutDashboard, LogIn, Menu, X } from "lucide-react";
 import { Link, NavLink, useLocation } from "react-router-dom";
+import { NexusMark } from "../common/NexusMark";
 
 const publicLinks = [
   { to: "/opportunities", label: "Opportunities", icon: Briefcase },
@@ -53,7 +54,7 @@ export default function PublicShellFrame({ children }) {
     <div className="app-shell min-h-[100dvh] bg-[#010102] text-[#f7f8f8]">
       <header className="app-shell-header">
         <div className="app-shell-bar">
-          <Link to="/" className="app-brand"><span className="app-brand-mark" aria-hidden="true">TN</span><span className="truncate">TaskNexus</span></Link>
+          <Link to="/" className="app-brand"><NexusMark className="app-brand-mark" /><span className="truncate">TaskNexus</span></Link>
           <nav className="app-desktop-nav" aria-label="Primary navigation">
             {publicLinks.map((item) => <PublicLink key={item.to} item={item} />)}
           </nav>

@@ -519,7 +519,7 @@
   }
 
   .app-brand-mark {
-    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#5e6ad2] text-[11px] font-semibold text-white;
+    @apply h-8 w-8 shrink-0 text-[#b1c0ff];
   }
 
   .app-desktop-nav {

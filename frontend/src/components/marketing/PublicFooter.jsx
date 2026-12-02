@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { NexusMark } from "../common/NexusMark";
 
 const groups = [
   { title: "Product", links: [{ to: "/opportunities", label: "Opportunities" }, { to: "/hackathons", label: "Hackathons" }, { to: "/services", label: "Services" }] },
@@ -11,7 +12,7 @@ const PublicFooter = () => (
     <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_2fr] lg:px-8">
       <div>
         <Link to="/" className="inline-flex items-center gap-3 text-white">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#5e6ad2] text-[11px] font-semibold text-white" aria-hidden="true">TN</span>
+          <NexusMark className="h-8 w-8 shrink-0 text-[#b1c0ff]" />
           <span className="font-semibold">TaskNexus</span>
         </Link>
         <p className="mt-4 max-w-sm text-sm leading-6">A focused workspace for clearer tasks, visible progress, and accountable delivery.</p>

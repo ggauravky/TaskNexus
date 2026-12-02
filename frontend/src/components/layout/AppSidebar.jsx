@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { ChevronsUpDown, LogOut, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { initials } from "../../utils/teams";
-import { NexusMark } from "../marketing/landing/LandingChrome";
+import { NexusMark } from "../common/NexusMark";
 import { accountItems } from "./navigationConfig";
 
 function AccountActions({ active, onNavigate, onLogout }) {

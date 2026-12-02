@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { Link } from "react-router-dom";
+import { NexusMark } from "../../common/NexusMark";
 
 const primaryLinks = [
   { href: "#product", label: "Product tour" },
@@ -19,14 +20,6 @@ function LandingLink({ item, onClick }) {
   return item.href
     ? <a href={item.href} onClick={onClick}>{item.label}</a>
     : <Link to={item.to} onClick={onClick}>{item.label}</Link>;
-}
-
-export function NexusMark({ className }) {
-  return (
-    <svg className={className} aria-hidden="true" viewBox="0 0 40 40" fill="none">
-      <path d="M5 31V9h7l16 22h7V9M5 23h7l16-14h7M5 31h7l16-14h7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="round" />
-    </svg>
-  );
 }
 
 function Brand() {

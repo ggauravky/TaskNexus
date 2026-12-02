@@ -1,6 +1,6 @@
 import { ArrowRight, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
-import { NexusMark } from "./LandingChrome";
+import { NexusMark } from "../../common/NexusMark";
 
 const questions = [
   ["What is TaskNexus?", "TaskNexus connects people, teams, projects, evidence, and opportunities. It also gives clients and freelancers a shared workspace for marketplace assignments."],

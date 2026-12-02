@@ -4,7 +4,7 @@ import PublicNavigation from "../marketing/PublicNavigation";
 import { SITE_URL } from "../../utils/constants";
 
 export function PortfolioLayout({ children }) {
-  return <div className="portfolio-shell"><a className="sr-only focus:not-sr-only portfolio-skip" href="#portfolio-content">Skip to content</a><header className="portfolio-nav"><PublicNavigation dark showNexusMark /></header>
+  return <div className="portfolio-shell"><a className="sr-only focus:not-sr-only portfolio-skip" href="#portfolio-content">Skip to content</a><header className="portfolio-nav"><PublicNavigation dark /></header>
     <main className="portfolio-page" id="portfolio-content" tabIndex="-1">{children}</main>
   </div>;
 }

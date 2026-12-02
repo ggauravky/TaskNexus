@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
-import { NexusMark } from "../marketing/landing/LandingChrome";
+import { NexusMark } from "../common/NexusMark";
 import "./authEditorial.css";
 
 export default function AuthLayout({ title, description, variant = "login", children, alternate }) {
