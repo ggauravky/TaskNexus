@@ -1,6 +1,7 @@
 import { matchPath } from "react-router-dom";
 import { BarChart3, Bell, Briefcase, CalendarRange, Compass, FolderKanban, GitPullRequest, Inbox, LayoutDashboard, ListChecks, Plus, UserRound, Users, UsersRound } from "lucide-react";
 import { parseDashboardCommand, quickActionsFor } from "../../utils/commandPalette.js";
+import { dashboardViews } from "../../utils/dashboardViews.js";
 import { dashboardFor } from "../../utils/teams.js";
 
 const projectPattern = "/teams/:teamSlug/projects/:projectSlug";
@@ -61,7 +62,7 @@ export function activeNavigation(role, { pathname, search }, groups = workspaceN
   if (matches(dashboardFor(role), pathname)) {
     const { view, action } = parseDashboardCommand(search, role);
     return items.find((item) => item.command && (action ? item.command === action : item.view === view))
-      || items.find((item) => item.to === dashboardFor(role));
+      || (view === "overview" ? items.find((item) => item.to === dashboardFor(role)) : undefined);
   }
   if (matches("/tasks/:taskId", pathname) && role !== "admin") {
     return items.find((item) => item.command === (role === "freelancer" ? "my-work" : "my-tasks"));
@@ -101,6 +102,10 @@ export function breadcrumbsFor(role, location, active = activeNavigation(role, l
     ["/profile/onboarding", "/profile", "Professional profile", "Profile setup"],
   ].find(([pattern]) => matches(pattern, path));
   if (detail) return [{ to: detail[1], label: detail[2] }, { label: detail[3] }];
+  if (dashboardViews[role] && matches(dashboardFor(role), path)) {
+    const { view, action } = parseDashboardCommand(location.search, role);
+    return [{ label: "Workspace", ...(view !== "overview" && { to: dashboardFor(role) }) }, { label: action ? active?.label : dashboardViews[role][view] }];
+  }
   if (matches("/admin/dashboard", path)) return [{ label: "Administration" }, { label: "Admin dashboard" }];
   if (role === "admin" && active?.to.startsWith("/admin/")) {
     return [{ label: "Administration", to: "/admin/dashboard" }, { label: active.label }];

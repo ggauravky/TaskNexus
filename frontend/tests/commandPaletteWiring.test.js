@@ -54,5 +54,5 @@ test("dashboard quick actions are parsed from allowlisted URL state", async () =
   assert.match(client, /action === "create-task"/);
   assert.match(client, /replace: true/);
   assert.match(freelancer, /parseDashboardCommand/);
-  assert.match(freelancer, /setView\(command\.view\)/);
+  assert.match(freelancer, /view \} = parseDashboardCommand\(location\.search, "freelancer"\)/);
 });

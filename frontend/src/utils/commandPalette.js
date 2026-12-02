@@ -1,3 +1,5 @@
+import { dashboardViews } from "./dashboardViews.js";
+
 export const SEARCH_GROUP_ORDER = Object.freeze([
   "teams",
   "projects",
@@ -114,13 +116,13 @@ export const parseDashboardCommand = (searchParams, role) => {
   const action = params.get("action");
   if (role === "client") {
     return {
-      view: ["tasks", "deliveries"].includes(view) ? view : "overview",
+      view: Object.hasOwn(dashboardViews.client, view) ? view : "overview",
       action: action === "create-task" ? action : null,
     };
   }
   if (role === "freelancer") {
     return {
-      view: ["work", "available"].includes(view) ? view : "overview",
+      view: Object.hasOwn(dashboardViews.freelancer, view) ? view : "overview",
       action: null,
     };
   }

@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { Calendar, DollarSign, Loader2, Send, User, X } from "lucide-react";
 import Dialog from "../common/Dialog";
-import StatusBadge from "../common/StatusBadge";
 import TaskCollaborationPanel from "../common/TaskCollaborationPanel";
 import { TASK_STATUS } from "../../utils/constants";
 import { formatCurrency, formatDate, personName, taskBudget, taskDeadline, taskDescription, taskTitle } from "../../utils/marketplace";
 
-const TaskDetailsModal = ({ isOpen, onClose, task, busyAction, onAccept, onStart, onCancel, onProgress, onSubmit, onRevise }) => {
+const TaskDetailsModal = ({ isOpen, onClose, task, busyAction, hideFinancials = false, onAccept, onStart, onCancel, onProgress, onSubmit, onRevise }) => {
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState("in_progress");
   const [note, setNote] = useState("");
@@ -30,11 +29,17 @@ const TaskDetailsModal = ({ isOpen, onClose, task, busyAction, onAccept, onStart
   const parsedDeliverables = deliverables.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url) => ({ type: "link", url }));
   const submissionPayload = { deliverables: parsedDeliverables, comments: comments.trim() };
 
-  return <Dialog onClose={busy ? () => {} : onClose} titleId="freelancer-task-details-title" panelClassName="max-w-4xl">
-    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#23252a] bg-[#0f1011]/95 px-5 py-4 backdrop-blur sm:px-6"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><StatusBadge status={task.status} /><span className="team-chip">{task.task_id}</span></div><h2 id="freelancer-task-details-title" className="mt-3 truncate text-xl font-semibold sm:text-2xl">{taskTitle(task)}</h2></div><button onClick={onClose} disabled={busy} className="team-icon-button" aria-label="Close task details"><X className="h-4 w-4" /></button></div>
-    <div className="space-y-7 p-5 sm:p-6">
-      <dl className="grid gap-px overflow-hidden rounded-xl border border-[#23252a] bg-[#23252a] sm:grid-cols-3"><Detail icon={DollarSign} label="Budget" value={formatCurrency(taskBudget(task))} /><Detail icon={Calendar} label="Deadline" value={formatDate(taskDeadline(task))} /><Detail icon={User} label="Client" value={personName(task.client, "Client")} /></dl>
-      <section><h3 className="text-sm font-medium">Description</h3><p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-[#8a8f98]">{taskDescription(task)}</p>{task.task_details?.skillsRequired?.length ? <div className="mt-4 flex flex-wrap gap-2">{task.task_details.skillsRequired.map((skill) => <span key={skill} className="team-chip">{skill}</span>)}</div> : null}</section>
+  return <Dialog onClose={onClose} titleId="freelancer-task-details-title" panelClassName="market-dialog max-w-3xl">
+    <header className="market-dialog-heading">
+      <div className="min-w-0">
+        <h2 id="freelancer-task-details-title">{taskTitle(task)}</h2>
+        <small className="market-preview-reference" translate="no">{task.task_id}</small>
+      </div>
+      <button type="button" onClick={onClose} disabled={busy} className="market-button market-icon-button" aria-label="Close task details"><X size={16} aria-hidden="true" /></button>
+    </header>
+    <div className="market-preview-body space-y-5">
+      <dl className="market-preview-facts"><Detail icon={DollarSign} label="Budget" value={hideFinancials ? "Hidden" : formatCurrency(taskBudget(task))} /><Detail icon={Calendar} label="Deadline" value={formatDate(taskDeadline(task))} /><Detail icon={User} label="Client" value={personName(task.client, "Client")} /></dl>
+      <section><h3 className="text-sm font-medium">Description</h3><p className="mt-2 break-words whitespace-pre-wrap text-sm leading-6 text-[var(--market-muted)]">{taskDescription(task)}</p>{task.task_details?.skillsRequired?.length ? <div className="mt-4 flex flex-wrap gap-2">{task.task_details.skillsRequired.map((skill) => <span key={skill} className="team-chip">{skill}</span>)}</div> : null}</section>
 
       {task.status === TASK_STATUS.CLIENT_REVISION ? <section className="rounded-xl border border-amber-900 bg-amber-950/20 p-4"><h3 className="text-sm font-medium text-amber-100">Revision requested</h3><p className="mt-2 whitespace-pre-wrap text-sm text-amber-200/80">{task.active_submission?.client_review?.feedback || "Open the task activity for the latest revision context."}</p></section> : null}
 
@@ -54,6 +59,6 @@ const TaskDetailsModal = ({ isOpen, onClose, task, busyAction, onAccept, onStart
   </Dialog>;
 };
 
-const Detail = ({ icon: Icon, label, value }) => <div className="min-w-0 bg-[#141516] p-4"><dt className="flex items-center gap-2 text-xs text-[#62666d]"><Icon className="h-4 w-4" />{label}</dt><dd className="mt-2 truncate text-sm font-medium text-[#d0d6e0]">{value}</dd></div>;
+const Detail = ({ icon: Icon, label, value }) => <div className="min-w-0"><dt><Icon size={15} aria-hidden="true" />{label}</dt><dd className="text-sm font-medium">{value}</dd></div>;
 
 export default TaskDetailsModal;
