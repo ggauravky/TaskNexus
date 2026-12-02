@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Bell } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useNotifications } from "../../context/NotificationContext";
@@ -9,8 +9,7 @@ import {
 } from "../../utils/notificationState";
 import NotificationPanel from "./NotificationPanel";
 
-const NotificationBell = () => {
-  const [open, setOpen] = useState(false);
+const NotificationBell = ({ open, onOpenChange }) => {
   const rootRef = useRef(null);
   const buttonRef = useRef(null);
   const navigate = useNavigate();
@@ -28,18 +27,18 @@ const NotificationBell = () => {
   } = useNotifications();
 
   const close = useCallback(() => {
-    setOpen(false);
+    onOpenChange(false);
     window.requestAnimationFrame(() => buttonRef.current?.focus());
-  }, []);
+  }, [onOpenChange]);
 
   useEffect(() => {
     if (!open) return undefined;
     const onPointerDown = (event) => {
-      if (!rootRef.current?.contains(event.target)) close();
+      if (!rootRef.current?.contains(event.target)) onOpenChange(false);
     };
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [close, open]);
+  }, [onOpenChange, open]);
 
   const openRow = async (notification) => {
     clearError();
@@ -58,10 +57,10 @@ const NotificationBell = () => {
         aria-label={notificationBellLabel(unreadCount)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-controls="notification-panel"
+        aria-controls={open ? "notification-panel" : undefined}
         onClick={() => {
           clearError();
-          setOpen((value) => !value);
+          onOpenChange(!open);
         }}
       >
         <Bell className="h-4 w-4" aria-hidden="true" />

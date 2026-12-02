@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, Outlet } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import { AuthenticatedAppShell } from './components/layout/AppShell';
 import { SITE_URL, USER_ROLES } from './utils/constants';
 
 // Page imports
@@ -178,6 +179,16 @@ function App() {
 /**
  * Application Routes
  */
+function ShellRoute() {
+    const { isAuthenticated } = useAuth();
+    const content = (
+        <Suspense fallback={<Loading text="Loading workspace..." />}>
+            <Outlet />
+        </Suspense>
+    );
+    return isAuthenticated ? <AuthenticatedAppShell>{content}</AuthenticatedAppShell> : content;
+}
+
 function AppRoutes() {
     const { isAuthenticated, user, loading } = useAuth();
 
@@ -201,139 +212,142 @@ function AppRoutes() {
             <Route path="/services" element={<ServicesPage />} />
             <Route path="/support-jar" element={<SupportJarPage />} />
             <Route path="/u/:username" element={<PublicProfile />} />
-            <Route path="/teams/:slug" element={<TeamDetailPage />} />
-            <Route path="/teams/:teamSlug/projects/:projectSlug" element={<ProjectDetailPage />} />
             <Route path="/showcase/:teamSlug/:projectSlug" element={<PublicShowcasePage />} />
-            <Route path="/hackathons" element={<HackathonsPage />} />
-            <Route path="/hackathons/:slug" element={<HackathonDetailPage />} />
-            <Route path="/opportunities" element={<OpportunitiesPage />} />
-            <Route path="/opportunities/:slug" element={<OpportunityDetailPage />} />
-            <Route path="/organizations/:slug" element={<OrganizationPage />} />
             <Route path="/admin/login" element={
                 isAuthenticated && user?.role === 'admin' ? <Navigate to="/admin/dashboard" /> : <AdminLogin />
             } />
 
-            {/* Client Routes */}
-            <Route path="/client/dashboard" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT]}>
-                    <ClientDashboard />
-                </ProtectedRoute>
-            } />
-            <Route path="/client/profile" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT]}>
-                    <Navigate to="/profile" replace />
-                </ProtectedRoute>
-            } />
+            <Route element={<ShellRoute />}>
+                <Route path="/teams/:slug" element={<TeamDetailPage />} />
+                <Route path="/teams/:teamSlug/projects/:projectSlug" element={<ProjectDetailPage />} />
+                <Route path="/hackathons" element={<HackathonsPage />} />
+                <Route path="/hackathons/:slug" element={<HackathonDetailPage />} />
+                <Route path="/opportunities" element={<OpportunitiesPage />} />
+                <Route path="/opportunities/:slug" element={<OpportunityDetailPage />} />
+                <Route path="/organizations/:slug" element={<OrganizationPage />} />
+                {/* Client Routes */}
+                <Route path="/client/dashboard" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT]}>
+                        <ClientDashboard />
+                    </ProtectedRoute>
+                } />
+                <Route path="/client/profile" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT]}>
+                        <Navigate to="/profile" replace />
+                    </ProtectedRoute>
+                } />
 
-            {/* Freelancer Routes */}
-            <Route path="/freelancer/dashboard" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.FREELANCER]}>
-                    <FreelancerDashboard />
-                </ProtectedRoute>
-            } />
-            <Route path="/freelancer/profile" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.FREELANCER]}>
-                    <Navigate to="/profile" replace />
-                </ProtectedRoute>
-            } />
+                {/* Freelancer Routes */}
+                <Route path="/freelancer/dashboard" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.FREELANCER]}>
+                        <FreelancerDashboard />
+                    </ProtectedRoute>
+                } />
+                <Route path="/freelancer/profile" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.FREELANCER]}>
+                        <Navigate to="/profile" replace />
+                    </ProtectedRoute>
+                } />
 
-            <Route path="/profile" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ProfessionalProfile />
-                </ProtectedRoute>
-            } />
-            <Route path="/profile/onboarding" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER]}>
-                    <ProfileOnboarding />
-                </ProtectedRoute>
-            } />
-            <Route path="/tasks/:taskId" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <TaskWorkspacePage />
-                </ProtectedRoute>
-            } />
-            <Route path="/notifications" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <NotificationsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/teams" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <TeamsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/teams/:slug/settings" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <TeamSettingsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/projects" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ProjectsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/contributions" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ContributionsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/people" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <PeoplePage />
-                </ProtectedRoute>
-            } />
-            <Route path="/collaboration" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <CollaborationPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/applications" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ApplicationsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/organization-invitations" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <OrganizationInvitationsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/organizations/:slug/workspace" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <OrganizationWorkspacePage />
-                </ProtectedRoute>
-            } />
-            <Route path="/teams/:teamSlug/projects/:projectSlug/settings" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ProjectSettingsPage />
-                </ProtectedRoute>
-            } />
-            <Route path="/teams/:teamSlug/projects/:projectSlug/showcase" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
-                    <ShowcaseEditorPage />
-                </ProtectedRoute>
-            } />
+                <Route path="/profile" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ProfessionalProfile />
+                    </ProtectedRoute>
+                } />
+                <Route path="/profile/onboarding" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER]}>
+                        <ProfileOnboarding />
+                    </ProtectedRoute>
+                } />
+                <Route path="/tasks/:taskId" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <TaskWorkspacePage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/notifications" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <NotificationsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/teams" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <TeamsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/teams/:slug/settings" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <TeamSettingsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/projects" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ProjectsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/contributions" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ContributionsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/people" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <PeoplePage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/collaboration" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <CollaborationPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/applications" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ApplicationsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/organization-invitations" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <OrganizationInvitationsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/organizations/:slug/workspace" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <OrganizationWorkspacePage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/teams/:teamSlug/projects/:projectSlug/settings" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ProjectSettingsPage />
+                    </ProtectedRoute>
+                } />
+                <Route path="/teams/:teamSlug/projects/:projectSlug/showcase" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.CLIENT, USER_ROLES.FREELANCER, USER_ROLES.ADMIN]}>
+                        <ShowcaseEditorPage />
+                    </ProtectedRoute>
+                } />
 
-            {/* Admin Routes */}
-            <Route path="/admin/dashboard" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
-                    <AdminDashboard />
-                </ProtectedRoute>
-            } />
-            <Route path="/admin/tasks" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
-                    <AdminTasks />
-                </ProtectedRoute>
-            } />
-            <Route path="/admin/users" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
-                    <AdminUsers />
-                </ProtectedRoute>
-            } />
-            <Route path="/admin/analytics" element={
-                <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
-                    <AdminAnalytics />
-                </ProtectedRoute>
-            } />
+                {/* Admin Routes */}
+                <Route path="/admin/dashboard" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
+                        <AdminDashboard />
+                    </ProtectedRoute>
+                } />
+                <Route path="/admin/tasks" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
+                        <AdminTasks />
+                    </ProtectedRoute>
+                } />
+                <Route path="/admin/users" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
+                        <AdminUsers />
+                    </ProtectedRoute>
+                } />
+                <Route path="/admin/analytics" element={
+                    <ProtectedRoute allowedRoles={[USER_ROLES.ADMIN]}>
+                        <AdminAnalytics />
+                    </ProtectedRoute>
+                } />
+
+            </Route>
 
             {/* 404 Not Found */}
             <Route path="*" element={<NotFound />} />

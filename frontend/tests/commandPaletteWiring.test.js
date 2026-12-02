@@ -5,17 +5,22 @@ import { readFile } from "node:fs/promises";
 const source = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("authenticated AppShell owns one trigger, one palette, and a Ctrl/Cmd+K lifecycle", async () => {
-  const appShell = await source("../src/components/layout/AppShell.jsx");
-  assert.match(appShell, /import SearchTrigger from "\.\.\/search\/SearchTrigger"/);
-  assert.match(appShell, /import CommandPalette from "\.\.\/search\/CommandPalette"/);
-  assert.match(appShell, /isAuthenticated \? <SearchTrigger/);
-  assert.match(appShell, /isAuthenticated && paletteOpen \? \(/);
-  assert.match(appShell, /event\.(ctrlKey|metaKey)/);
-  assert.match(appShell, /event\.key\.toLowerCase\(\) === "k"/);
-  assert.match(appShell, /document\.addEventListener\("keydown", openPalette\)/);
-  assert.match(appShell, /document\.removeEventListener\("keydown", openPalette\)/);
-  assert.match(appShell, /paletteTriggerRef\.current\?\.focus\(\)/);
-  assert.match(appShell, /<SearchTrigger ref=\{paletteTriggerRef\}/);
+  const [shell, topbar, guest] = await Promise.all([
+    source("../src/components/layout/AppShell.jsx"),
+    source("../src/components/layout/AppTopbar.jsx"),
+    source("../src/components/layout/PublicShellFrame.jsx"),
+  ]);
+  assert.equal([...topbar.matchAll(/<SearchTrigger\b/g)].length, 1);
+  assert.equal([...shell.matchAll(/<CommandPalette\b/g)].length, 1);
+  assert.equal([...shell.matchAll(/<AppTopbar\b/g)].length, 1);
+  assert.match(shell, /overlay === "palette" && <CommandPalette/);
+  assert.match(shell, /event\.ctrlKey \|\| event\.metaKey/);
+  assert.match(shell, /event\.key\.toLowerCase\(\) === "k"/);
+  assert.match(shell, /document\.addEventListener\("keydown", openPalette\)/);
+  assert.match(shell, /document\.removeEventListener\("keydown", openPalette\)/);
+  assert.match(shell, /paletteTriggerRef\.current\?\.focus\(\)/);
+  assert.match(topbar, /<SearchTrigger ref=\{searchTrigger\}/);
+  assert.doesNotMatch(guest, /SearchTrigger|CommandPalette|NotificationProvider/);
 });
 
 test("search trigger and palette expose the required keyboard and listbox semantics", async () => {
