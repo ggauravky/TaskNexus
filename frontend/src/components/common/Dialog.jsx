@@ -34,7 +34,7 @@ const Dialog = ({
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        closeRef.current();
         return;
       }
 
@@ -63,7 +63,7 @@ const Dialog = ({
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

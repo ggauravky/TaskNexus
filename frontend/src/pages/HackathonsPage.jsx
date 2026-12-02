@@ -1,36 +1,81 @@
-import { CalendarDays, Clock3, Loader2, MapPin, Search, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import toast from "react-hot-toast";
+import { Link, useSearchParams } from "react-router-dom";
 import TeamShell from "../components/teams/TeamShell";
+import { DashboardEmpty, DashboardResult } from "../components/dashboard/DashboardWorkspace";
+import { ProfileField } from "../components/profile/ProfileFields";
+import "../components/layout/careerWorkspace.css";
 import { useAuth } from "../context/AuthContext";
-import api from "../services/api";
-import { HACKATHON_MODE_LABELS, HACKATHON_STATUS_LABELS, apiError, formatHackathonDate } from "../utils/hackathons";
+import { useDashboardResource, useDashboardSearch } from "../hooks/useDashboardResource";
+import { HACKATHON_MODE_LABELS, HACKATHON_STATUS_LABELS, formatHackathonDate } from "../utils/hackathons";
+import { safeHttpsUrl } from "../utils/safeHttpsUrl";
 
-const tabs = [["", "Explore"], ["upcoming", "Upcoming"], ["registration_open", "Registration open"], ["active", "Active"], ["my", "My Hackathons"]];
+const tabs = { explore: "Explore", upcoming: "Upcoming", registration_open: "Registration open", active: "Active", my: "My Hackathons" };
+const modes = { "": "Any mode", ...HACKATHON_MODE_LABELS };
+const noop = () => {};
 
-const HackathonsPage = () => {
-  const { isAuthenticated } = useAuth();
-  const [tab, setTab] = useState(""); const [search, setSearch] = useState(""); const [mode, setMode] = useState("");
-  const [items, setItems] = useState([]); const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await api.get("/hackathons", { params: { limit: 30, sortBy: "event_start", sortOrder: "asc", search: search || undefined, mode: mode || undefined, ...(tab === "my" ? { my: true } : tab ? { status: tab } : {}) } });
-      setItems(response.data.data || []);
-    } catch (error) { toast.error(apiError(error, "Hackathons could not be loaded")); }
-    finally { setLoading(false); }
-  }, [mode, search, tab]);
-  useEffect(() => { const timer = window.setTimeout(load, search ? 220 : 0); return () => window.clearTimeout(timer); }, [load, search]);
+export default function HackathonsPage() {
+  const { isAuthenticated, user } = useAuth();
+  return <TeamShell><Catalog key={user?.id || "guest"} signedIn={isAuthenticated} /></TeamShell>;
+}
 
-  return <TeamShell><main className="mx-auto min-h-[calc(100dvh-4rem)] max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-    <header className="border-b border-[#23252a] pb-8"><p className="team-eyebrow">Hackathon collaboration mode</p><div className="mt-2 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)] lg:items-end"><div><h1 className="text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">Form the team. Ship the entry.</h1><p className="mt-4 max-w-2xl text-sm leading-6 text-[#8a8f98] sm:text-base">Discover events, find visible teammates, reuse your Team and Project, and prepare a deterministic submission checklist.</p></div><div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_150px]"><label className="relative"><span className="sr-only">Search Hackathons</span><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#62666d]" /><input className="team-input pl-10" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={200} placeholder="Search event or theme" /></label><label><span className="sr-only">Hackathon mode</span><select className="team-input" value={mode} onChange={(event) => setMode(event.target.value)}><option value="">Any mode</option>{Object.entries(HACKATHON_MODE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div></div></header>
-    <nav className="project-tabs" aria-label="Hackathon views">{tabs.filter(([value]) => value !== "my" || isAuthenticated).map(([value, label]) => <button key={value} type="button" onClick={() => setTab(value)} aria-current={tab === value ? "page" : undefined} className={`project-tab ${tab === value ? "is-active" : ""}`}>{label}</button>)}</nav>
-    <section className="mt-7" aria-live="polite" aria-busy={loading}>{loading ? <div className="flex min-h-72 items-center justify-center rounded-xl border border-[#23252a] bg-[#0f1011]"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" aria-label="Loading Hackathons" /></div> : items.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map((hackathon) => <HackathonCard key={hackathon.id} hackathon={hackathon} />)}</div> : <div className="rounded-xl border border-dashed border-[#34343a] bg-[#0f1011] px-5 py-16 text-center"><CalendarDays className="mx-auto h-7 w-7 text-[#62666d]" /><h2 className="mt-4 font-medium">No Hackathons match this view.</h2><p className="mt-2 text-sm text-[#8a8f98]">Try another lifecycle, mode, or search term.</p></div>}</section>
-  </main></TeamShell>;
-};
+function Catalog({ signedIn }) {
+  const [url, setUrl] = useSearchParams();
+  const view = url.get("view");
+  const tab = Object.hasOwn(tabs, view) && (view !== "my" || signedIn) ? view : "explore";
+  const selectedMode = url.get("mode");
+  const mode = Object.hasOwn(modes, selectedMode) ? selectedMode : "";
+  const { search, setSearch, query } = useDashboardSearch(noop);
+  const resource = useDashboardResource("/hackathons", {
+    clearOnAccessLost: true, errorMessage: "Hackathons could not be loaded.",
+    params: { limit: 30, sortBy: "event_start", sortOrder: "asc", search: query || undefined, mode: mode || undefined,
+      ...(tab === "my" ? { my: true } : tab === "explore" ? {} : { status: tab }) },
+  });
+  function changeMode(value) {
+    const next = new URLSearchParams(url);
+    if (value) next.set("mode", value);
+    else next.delete("mode");
+    setUrl(next);
+  }
+  return <main className="market-dashboard collab-page career-page">
+    <header className="career-title"><h1>Hackathons</h1><p className="career-copy">Find an event, bring your team, and prepare your entry.</p></header>
+    <nav className="market-tabs collab-tabs" aria-label="Hackathon views">{Object.entries(tabs)
+      .filter(([value]) => value !== "my" || signedIn)
+      .map(([value, label]) => {
+        const next = new URLSearchParams(url);
+        if (value === "explore") next.delete("view"); else next.set("view", value);
+        return <Link key={value} to={`/hackathons${next.size ? `?${next}` : ""}`} aria-current={tab === value ? "page" : undefined}>{label}</Link>;
+      })}</nav>
+    <div className="career-toolbar">
+      <ProfileField label="Search hackathons" type="search" maxLength={200} placeholder="Event or theme" value={search} onChange={setSearch} />
+      <ProfileField label="Participation mode" value={mode} onChange={changeMode} options={modes} />
+    </div>
+    <DashboardResult resource={resource} label="hackathons">{({ data: items = [], meta }) => <>
+      {Number.isInteger(meta?.total) && <p className="career-count" role="status">{meta.total} {meta.total === 1 ? "event" : "events"}</p>}
+      {items.length ? <ul className="career-records">{items.map((event) => <li key={event.id}><EventRecord event={event} /></li>)}</ul> :
+        <DashboardEmpty title={tab === "my" ? "You haven’t joined a hackathon in this view." : "No events match this view."} description="Try another view, participation mode or search term." />}
+    </>}</DashboardResult>
+  </main>;
+}
 
-const HackathonCard = ({ hackathon }) => <article className="team-card flex min-w-0 flex-col overflow-hidden p-0"><div className="h-1 bg-[#5e6ad2]" /><div className="flex flex-1 flex-col p-5 sm:p-6"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs text-[#828fff]">{hackathon.organizer_name}</p><h2 className="mt-2 text-xl font-semibold tracking-[-0.03em]">{hackathon.name}</h2></div><span className="team-chip shrink-0">{HACKATHON_STATUS_LABELS[hackathon.status]}</span></div><p className="mt-3 line-clamp-2 text-sm leading-6 text-[#8a8f98]">{hackathon.tagline || "Build something meaningful with a focused Team."}</p><dl className="mt-5 space-y-2 text-xs text-[#8a8f98]"><Info icon={CalendarDays} term="Starts" value={formatHackathonDate(hackathon.event_start)} /><Info icon={Clock3} term="Register by" value={formatHackathonDate(hackathon.registration_deadline)} /><Info icon={MapPin} term="Mode" value={`${HACKATHON_MODE_LABELS[hackathon.mode]}${hackathon.location?.city ? ` · ${hackathon.location.city}` : ""}`} /><Info icon={UsersRound} term="Team" value={hackathon.team_size.min || hackathon.team_size.max ? `${hackathon.team_size.min || 1} to ${hackathon.team_size.max || "any"} people` : "No size rule"} /></dl><div className="mt-5 flex flex-wrap gap-2">{hackathon.themes.slice(0, 4).map((theme) => <span key={theme} className="team-chip">{theme}</span>)}</div>{hackathon.viewer_participation ? <p className="mt-5 text-xs text-[#b7bdf8]">Your status: {hackathon.viewer_participation.status.replaceAll("_", " ")}{hackathon.viewer_participation.looking_for_team ? " · Looking for Team" : ""}</p> : null}<Link to={`/hackathons/${hackathon.slug}`} className="team-button-primary mt-5 w-full">Open Hackathon</Link></div></article>;
-const Info = ({ icon: Icon, term, value }) => <div className="flex items-start gap-2"><Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#62666d]" /><dt className="sr-only">{term}</dt><dd>{value}</dd></div>;
-
-export default HackathonsPage;
+function EventRecord({ event }) {
+  const logo = safeHttpsUrl(event.logo_url);
+  const start = formatHackathonDate(event.event_start, { dateOnly: true });
+  const end = formatHackathonDate(event.event_end, { dateOnly: true });
+  const { min, max } = event.team_size || {};
+  const size = min && max ? `${min}–${max} people` : min ? `At least ${min} people` : max ? `Up to ${max} people` : "";
+  return <article className="career-record">
+    <div>
+      <div className="collab-record-title">
+        {logo && <img src={logo} className="career-logo" width="40" height="40" loading="lazy" referrerPolicy="no-referrer" alt="" />}
+        <div><p className="career-meta">{event.organizer_name}</p><h2><Link to={`/hackathons/${encodeURIComponent(event.slug)}`}>{event.name}</Link></h2></div>
+      </div>
+      {event.tagline && <p className="career-copy">{event.tagline}</p>}
+      {!!event.themes?.length && <p className="career-meta">{event.themes.slice(0, 4).join(" · ")}</p>}
+    </div>
+    <div className="career-record-date"><strong>{start}{event.event_end && end !== start ? ` – ${end}` : ""}</strong>
+      <p className="career-meta">{[HACKATHON_MODE_LABELS[event.mode], event.location?.city, size].filter(Boolean).join(" · ")}</p></div>
+    <div className="career-record-date"><span className="career-state">{HACKATHON_STATUS_LABELS[event.status]}</span>
+      {event.registration_deadline && <p className="career-meta">Register by <time dateTime={event.registration_deadline}>{formatHackathonDate(event.registration_deadline)}</time></p>}
+      {event.viewer_participation && <p className="career-meta capitalize">{event.viewer_participation.status.replaceAll("_", " ")}{event.viewer_participation.looking_for_team ? " · Looking for team" : ""}</p>}
+    </div>
+  </article>;
+}

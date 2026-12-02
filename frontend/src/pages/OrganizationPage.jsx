@@ -1,43 +1,55 @@
-import { ArrowUpRight, Building2, Loader2, MapPin, Settings } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { Link, useParams } from "react-router-dom";
 import OpportunityCard from "../components/opportunities/OpportunityCard";
 import TeamShell from "../components/teams/TeamShell";
+import { DashboardEmpty, DashboardResult } from "../components/dashboard/DashboardWorkspace";
+import { usePortfolioMetadata } from "../components/profile/PortfolioLayout";
+import "../components/layout/careerWorkspace.css";
+import { useAuth } from "../context/AuthContext";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import api from "../services/api";
 import { locationLabel } from "../utils/opportunities";
+import { safeHttpsUrl } from "../utils/safeHttpsUrl";
 
-const OrganizationPage = () => {
+export default function OrganizationPage() {
   const { slug } = useParams();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let active = true;
-    api.get(`/organizations/${slug}`).then((response) => {
-      if (!active) return;
-      const item = response.data.data;
-      setData(item);
-      document.title = `${item.name} Opportunities | TaskNexus`;
-    }).catch(() => active && setData(null)).finally(() => active && setLoading(false));
-    return () => { active = false; };
-  }, [slug]);
-  if (loading) return <TeamShell><div className="flex min-h-[70dvh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" /></div></TeamShell>;
-  if (!data) return <TeamShell><main className="mx-auto max-w-3xl px-4 py-24 text-center"><Building2 className="mx-auto h-8 w-8 text-[#62666d]" /><h1 className="mt-4 text-2xl font-semibold">Organization not found</h1><Link to="/opportunities" className="team-button-primary mt-6">Browse Opportunities</Link></main></TeamShell>;
-  return <TeamShell><main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-    <header className="grid gap-6 border-b border-[#23252a] pb-8 sm:grid-cols-[auto_minmax(0,1fr)]">
-      <div className="team-avatar h-16 w-16 text-lg">{data.logo_url ? <img src={data.logo_url} alt={`${data.name} logo`} className="h-full w-full rounded-xl object-cover" /> : data.name.slice(0, 2).toUpperCase()}</div>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2"><p className="team-eyebrow">{data.organization_type}</p>{data.verification_status === "verified" ? <span className="team-chip text-emerald-300">Verified catalog identity</span> : <span className="team-chip">Unverified catalog identity</span>}{data.management_mode === "organization_managed" ? <span className="team-chip">Organization managed</span> : null}</div>
-        <h1 className="mt-2 break-words text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{data.name}</h1>
-        {data.tagline ? <p className="mt-3 max-w-3xl text-sm leading-6 text-[#8a8f98]">{data.tagline}</p> : null}
-        <div className="mt-4 flex flex-wrap gap-4 text-xs text-[#8a8f98]">{data.headquarters ? <span><MapPin className="mr-1 inline h-3.5 w-3.5" />{locationLabel(data.headquarters)}</span> : null}{data.industry ? <span>{data.industry}</span> : null}{data.company_size ? <span>{data.company_size} people</span> : null}{data.website_url ? <a className="text-[#828fff] hover:text-[#b7bdf8]" href={data.website_url} target="_blank" rel="noopener noreferrer">Organization website <ArrowUpRight className="inline h-3.5 w-3.5" /></a> : null}</div>
-        {data.viewer_permissions?.view_workspace ? <Link to={`/organizations/${data.slug}/workspace`} className="team-button-primary mt-5"><Settings className="h-4 w-4" /> Manage Organization</Link> : null}
-      </div>
-    </header>
-    <section className="grid gap-6 border-b border-[#23252a] py-8 lg:grid-cols-[minmax(0,2fr)_minmax(240px,1fr)]">
-      <div><h2 className="text-xl font-semibold">About</h2><p className="mt-4 whitespace-pre-line text-sm leading-7 text-[#a8adb6]">{data.description || "No additional organization description was published."}</p></div>
-      <div><h2 className="text-xl font-semibold">Locations</h2><ul className="mt-4 space-y-2 text-sm text-[#a8adb6]">{data.locations?.length ? data.locations.map((location, index) => <li key={`${locationLabel(location)}-${index}`} className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#828fff]" />{locationLabel(location)}</li>) : <li>No additional operating locations published.</li>}</ul></div>
-    </section>
-    <section className="mt-8"><h2 className="text-xl font-semibold">Open Opportunities <span className="ml-2 text-sm font-normal text-[#62666d]">{data.active_opportunity_count}</span></h2>{data.opportunities.length ? <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{data.opportunities.map((item) => <OpportunityCard key={item.id} opportunity={item} />)}</div> : <p className="mt-6 rounded-xl border border-dashed border-[#34343a] p-10 text-center text-sm text-[#8a8f98]">No currently open Opportunities.</p>}</section>
-  </main></TeamShell>;
-};
-export default OrganizationPage;
+  const { user } = useAuth();
+  return <TeamShell><PublicOrganization key={`${slug}/${user?.id || "guest"}`} slug={slug} /></TeamShell>;
+}
+
+function PublicOrganization({ slug }) {
+  const path = `/organizations/${encodeURIComponent(slug)}`;
+  const read = useCallback((signal) => api.get(path, { signal }).then(({ data }) => data.data), [path]);
+  const resource = useWorkspaceLoader(read, { fallback: "This organization could not be loaded." });
+  const data = resource.data;
+  const missing = [403, 404].includes(resource.status);
+  usePortfolioMetadata({ title: data ? `${data.name} | TaskNexus` : undefined, description: data?.tagline, path: data ? path : null, unavailable: missing });
+  const logo = safeHttpsUrl(data?.logo_url);
+  const website = safeHttpsUrl(data?.website_url);
+  if (missing) return <main className="market-dashboard career-page"><header className="career-title"><h1>Organization unavailable</h1><div><Link className="team-button-secondary" to="/opportunities">Browse opportunities</Link></div></header></main>;
+  return <main className="market-dashboard collab-page career-page">
+    <DashboardResult resource={resource} label="the organization">{() => data && <>
+      <header className="career-title">
+        <div className="collab-record-title">{logo && <img width="56" height="56" src={logo} className="career-logo" alt="" referrerPolicy="no-referrer" />}
+          <h1>{data.name}</h1></div>
+        {[data.organization_type && data.organization_type.replaceAll("_", " "), data.industry, locationLabel(data.headquarters), data.company_size && `${data.company_size} people`].filter(Boolean).length > 0 &&
+          <p className="career-copy">{[data.organization_type && data.organization_type.replaceAll("_", " "), data.industry, locationLabel(data.headquarters), data.company_size && `${data.company_size} people`].filter(Boolean).join(" · ")}</p>}
+        {data.tagline && <p className="career-copy">{data.tagline}</p>}
+        <div className="identity-actions">
+          {data.verification_status === "verified" && <span className="career-state">Verified catalog identity</span>}
+          {website && <a href={website} target="_blank" rel="noreferrer" className="team-button-secondary">Organization website</a>}
+          {data.viewer_permissions?.view_workspace && <Link to={`${path}/workspace`} className="team-button-primary">Open workspace</Link>}
+        </div>
+      </header>
+      {(data.description || data.locations?.length > 0) && <div className="career-detail">
+        {data.description && <section className="career-section"><h2>About</h2><p className="career-copy whitespace-pre-wrap mt-3">{data.description}</p></section>}
+        {!!data.locations?.length && <section className="career-section"><h2>Locations</h2><ul className="mt-3">{data.locations.map((place, i) => <li key={i} className="career-copy">{locationLabel(place)}</li>)}</ul></section>}
+      </div>}
+      <section className="career-section"><h2>Open opportunities</h2>
+        {Number.isInteger(data.active_opportunity_count) && <p className="career-count">{data.active_opportunity_count} open {data.active_opportunity_count === 1 ? "role" : "roles"}</p>}
+        {data.opportunities?.length ? <ul className="career-records mt-3">{data.opportunities.map((item) => <li key={item.id}><OpportunityCard opportunity={item} /></li>)}</ul>
+          : <DashboardEmpty title="No open opportunities are listed." />}
+      </section>
+    </>}</DashboardResult>
+  </main>;
+}

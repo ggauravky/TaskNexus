@@ -1,96 +1,193 @@
-import { ArrowLeft, Briefcase as BriefcaseBusiness, CalendarDays, Check, CheckCircle2, Clock3, ExternalLink, FolderKanban, Link2, Loader2, MapPin, Save, Search, Send, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Briefcase as BriefcaseBusiness, ExternalLink, FolderKanban, Link2, Loader2, MapPin, Search, Send, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import CollaborationRequestDialog from "../components/discovery/CollaborationRequestDialog";
 import PersonCard from "../components/discovery/PersonCard";
 import ConfirmActionDialog from "../components/teams/ConfirmActionDialog";
 import TeamShell from "../components/teams/TeamShell";
+import HackathonSubmissionWorkspace from "../components/teams/HackathonSubmissionWorkspace";
+import HackathonTeamDetails from "../components/teams/HackathonTeamDetails";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
-import { ROLE_LABELS, labelFor } from "../utils/discovery";
-import { HACKATHON_MODE_LABELS, HACKATHON_STATUS_LABELS, REQUIREMENT_LABELS, apiError, formatHackathonDate } from "../utils/hackathons";
+import { useDashboardResource } from "../hooks/useDashboardResource";
+import { createDashboardRequest } from "../utils/dashboardRequest";
+import { safeHttpsUrl } from "../utils/safeHttpsUrl";
+import "../components/layout/careerWorkspace.css";
+import { ROLE_LABELS } from "../utils/discovery";
+import { HACKATHON_MODE_LABELS, HACKATHON_STATUS_LABELS, apiError, formatHackathonDate, hackathonSubmissionsOpen, submissionHasEdits } from "../utils/hackathons";
 
 const emptySubmission = { repositoryUrl: "", demoUrl: "", presentationUrl: "", videoUrl: "", submissionUrl: "", checklist: [], revision: 0 };
 
-const HackathonDetailPage = () => {
-  const { slug } = useParams(); const { isAuthenticated } = useAuth();
-  const [hackathon, setHackathon] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
-  const [teams, setTeams] = useState([]); const [selectedTeam, setSelectedTeam] = useState("");
-  const [projects, setProjects] = useState([]); const [selectedProject, setSelectedProject] = useState("");
-  const [people, setPeople] = useState([]); const [peopleLoading, setPeopleLoading] = useState(false); const [personDialog, setPersonDialog] = useState(null);
-  const [submission, setSubmission] = useState(null); const [submissionForm, setSubmissionForm] = useState(emptySubmission); const [submitOpen, setSubmitOpen] = useState(false);
+export default function HackathonDetailPage() {
+  const { slug } = useParams();
+  const { isAuthenticated, user } = useAuth();
+  return <HackathonDetail key={`${slug}/${user?.id || "guest"}`} slug={slug} isAuthenticated={isAuthenticated} />;
+}
+
+function HackathonDetail({ slug, isAuthenticated }) {
+  const loadRef = useRef(null);
+  const operation = useRef(false);
+  const [hackathon, setHackathon] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [selectedTeam, setSelectedTeam] = useState("");
+  const [selectedProject, setSelectedProject] = useState("");
+  const [showPeople, setShowPeople] = useState(false);
+  const [showTeamDetails, setShowTeamDetails] = useState(false);
+  const [availability, setAvailability] = useState("");
+  const [personDialog, setPersonDialog] = useState(null);
+  const [submission, setSubmission] = useState(null);
+  const [loadedSubmissionId, setLoadedSubmissionId] = useState(null);
+  const [submissionForm, setSubmissionForm] = useState(emptySubmission);
+  const [submissionError, setSubmissionError] = useState("");
+  const [submissionConflict, setSubmissionConflict] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
   const [opening, setOpening] = useState({ title: "", role: "backend_developer", description: "" });
 
+  const eventPath = `/hackathons/${encodeURIComponent(slug)}`;
   const load = useCallback(async () => {
-    try { const response = await api.get(`/hackathons/${slug}`); setHackathon(response.data.data); setError(""); }
-    catch (requestError) { setError(apiError(requestError, "Hackathon unavailable")); }
-  }, [slug]);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (!isAuthenticated || hackathon?.viewer_team) return;
-    api.get("/teams", { params: { scope: "mine", limit: 30 } }).then((response) => setTeams(response.data.data || [])).catch(() => {});
-  }, [hackathon?.viewer_team, isAuthenticated]);
-  const team = hackathon?.viewer_team;
-  useEffect(() => {
-    if (!team?.team?.id) { setProjects([]); return; }
-    api.get(`/teams/${team.team.id}/projects`, { params: { limit: 30 } }).then((response) => setProjects(response.data.data || [])).catch(() => setProjects([]));
-  }, [team?.team?.id]);
-
-  const loadSubmission = useCallback(async () => {
-    if (!team?.id) return;
+    loadRef.current?.abort();
+    const controller = new AbortController();
+    loadRef.current = controller;
     try {
-      const response = await api.get(`/hackathon-teams/${team.id}/submission`); const item = response.data.data; setSubmission(item);
-      setSubmissionForm(item ? { repositoryUrl: item.repository_url || "", demoUrl: item.demo_url || "", presentationUrl: item.presentation_url || "", videoUrl: item.video_url || "", submissionUrl: item.submission_url || "", checklist: item.checklist || [], revision: item.revision } : { ...emptySubmission });
-    } catch (requestError) { toast.error(apiError(requestError, "Submission could not be loaded")); }
-  }, [team?.id]);
-  useEffect(() => { loadSubmission(); }, [loadSubmission]);
+      const { data } = await api.get(eventPath, { signal: controller.signal });
+      if (!controller.signal.aborted) { setHackathon(data.data); setError(""); }
+    } catch (requestError) {
+      if (!controller.signal.aborted) {
+        if ([401, 403, 404].includes(requestError.response?.status)) setHackathon(null);
+        setError(apiError(requestError, "Hackathon unavailable"));
+      }
+    }
+  }, [eventPath]);
+  useEffect(() => { load(); return () => loadRef.current?.abort(); }, [load]);
+  const team = hackathon?.viewer_team;
+  const canRegister = hackathon?.status === "registration_open" && (!hackathon.registration_deadline || Date.parse(hackathon.registration_deadline) >= Date.now());
+  const canDiscover = !!hackathon?.viewer_participation && hackathon.viewer_participation.status !== "withdrawn";
+  const teamPath = `/teams/${team?.team?.id}`;
+  const memberResource = useDashboardResource(`${teamPath}/members`, { enabled: !!team?.team?.id && showTeamDetails, params: { limit: 30 }, clearOnAccessLost: true });
+  const openingResource = useDashboardResource(`${teamPath}/openings`, { enabled: !!team?.team?.id && showTeamDetails, clearOnAccessLost: true });
+  const teamsResource = useDashboardResource("/teams", { enabled: canRegister && isAuthenticated && !team && !!hackathon.viewer_permissions?.participate,
+    params: { scope: "mine", limit: 30 }, clearOnAccessLost: true });
+  const teams = (teamsResource.data?.data || []).filter((item) => ["owner", "admin"].includes(item.viewer_relationship?.role));
+  const projectsResource = useDashboardResource(`/teams/${team?.team?.id}/projects`, { enabled: !!team?.team?.id && !!team.viewer_permissions?.link_project && !team.project,
+    params: { limit: 30 }, clearOnAccessLost: true });
+  const projects = projectsResource.data?.data || [];
+  const peopleResource = useDashboardResource(`/hackathons/${hackathon?.id}/people`, {
+    enabled: canDiscover && isAuthenticated && showPeople,
+    params: { limit: 30, availability: availability || "open,limited" }, clearOnAccessLost: true,
+  });
+  const people = peopleResource.data?.data || [];
+  const [submissionRequest] = useState(createDashboardRequest);
+  const submissionId = team?.project ? team.id : null;
+  const loadSubmission = useCallback((discard = false) => {
+    if (!submissionId) return;
+    setLoadedSubmissionId(null);
+    return submissionRequest.run(async (signal) => (await api.get(`/hackathon-teams/${submissionId}/submission`, { signal })).data.data,
+      (item) => {
+        setSubmission(item);
+        setLoadedSubmissionId(submissionId);
+        setSubmissionConflict(false);
+        setSubmissionError("");
+        setSubmissionForm(item ? { repositoryUrl: item.repository_url || "", demoUrl: item.demo_url || "", presentationUrl: item.presentation_url || "", videoUrl: item.video_url || "", submissionUrl: item.submission_url || "", checklist: item.checklist || [], revision: item.revision } : emptySubmission);
+      }, (requestError) => {
+        if ([401, 403, 404].includes(requestError.response?.status)) { setSubmission(null); setSubmissionForm(emptySubmission); }
+        setSubmissionConflict(true);
+        setSubmissionError(apiError(requestError, discard ? "Could not reload the submission. Try again." : "Submission could not be loaded."));
+      });
+  }, [submissionId, submissionRequest]);
+  useEffect(() => { loadSubmission(); return submissionRequest.cancel; }, [loadSubmission, submissionRequest]);
 
-  const act = async (work, success) => {
-    setBusy(true); try { await work(); toast.success(success); await load(); } catch (requestError) { toast.error(apiError(requestError)); } finally { setBusy(false); }
-  };
+  async function act(work, success, { submissionAction = false } = {}) {
+    if (operation.current) return false;
+    operation.current = true;
+    setBusy(true);
+    try {
+      await work();
+      toast.success(success);
+      await load();
+      return true;
+    } catch (requestError) {
+      const status = requestError.response?.status;
+      if (submissionAction) {
+        setSubmissionError(apiError(requestError, "The submission could not be updated."));
+        if (status === 409) { setSubmitOpen(false); setSubmissionConflict(true); }
+      } else toast.error(apiError(requestError));
+      if ([401, 403, 404].includes(status)) await load();
+      return false;
+    } finally { operation.current = false; setBusy(false); }
+  }
   const join = () => act(() => api.post(`/hackathons/${hackathon.id}/participation`, { status: "participating", lookingForTeam: false, visibleOnHackathon: false }), "You are participating");
   const toggleLooking = () => act(() => api.patch(`/hackathons/${hackathon.id}/participation`, { lookingForTeam: !hackathon.viewer_participation.looking_for_team, visibleOnHackathon: !hackathon.viewer_participation.looking_for_team }), hackathon.viewer_participation.looking_for_team ? "Looking for Team disabled" : "Looking for Team enabled");
   const register = () => act(() => api.post(`/hackathons/${hackathon.id}/teams`, { teamId: selectedTeam }), "Team registered for this Hackathon");
   const linkProject = () => act(() => api.post(`/hackathon-teams/${team.id}/project`, { projectId: selectedProject, revision: team.revision }), "Project linked");
-  const loadPeople = async () => { setPeopleLoading(true); try { const response = await api.get(`/hackathons/${hackathon.id}/people`, { params: { limit: 30, availability: "open,limited" } }); setPeople(response.data.data || []); } catch (requestError) { toast.error(apiError(requestError)); } finally { setPeopleLoading(false); } };
+  const loadPeople = () => { if (showPeople) peopleResource.refresh(); else setShowPeople(true); };
   const invite = (person) => act(() => api.post(`/teams/${team.team.id}/invitations`, { userId: person.id, message: `Join our Team for ${hackathon.name}.` }), "Team invitation sent");
-  const createOpening = async (event) => { event.preventDefault(); await act(() => api.post(`/teams/${team.team.id}/openings`, { title: opening.title, role: opening.role, description: opening.description, hackathonId: hackathon.id, hackathonTeamId: team.id }), "Hackathon Team opening published"); setOpening({ title: "", role: "backend_developer", description: "" }); };
+  const createOpening = async (event) => { event.preventDefault(); if (await act(() => api.post(`/teams/${team.team.id}/openings`, { title: opening.title, role: opening.role, description: opening.description, hackathonId: hackathon.id, hackathonTeamId: team.id }), "Hackathon Team opening published")) { setOpening({ title: "", role: "backend_developer", description: "" }); if (showTeamDetails) await openingResource.refresh(); } };
   const setSubmissionValue = (key, value) => setSubmissionForm((current) => ({ ...current, [key]: value }));
   const toggleChecklist = (type) => setSubmissionForm((current) => ({ ...current, checklist: [...current.checklist.filter((item) => item.type !== type), { type, completed: !current.checklist.find((item) => item.type === type)?.completed }] }));
-  const saveSubmission = async (event) => { event.preventDefault(); setBusy(true); try { const response = await api.put(`/hackathon-teams/${team.id}/submission`, submissionForm); setSubmission(response.data.data); setSubmissionForm((current) => ({ ...current, revision: response.data.data.revision, checklist: response.data.data.checklist })); toast.success("Submission saved"); await load(); } catch (requestError) { toast.error(apiError(requestError)); } finally { setBusy(false); } };
-  const finalSubmit = async () => { setBusy(true); try { const response = await api.post(`/hackathon-teams/${team.id}/submission/submit`, { revision: submission.revision, confirm: true }); setSubmission(response.data.data); setSubmitOpen(false); toast.success("Hackathon entry submitted"); await load(); } catch (requestError) { toast.error(apiError(requestError)); } finally { setBusy(false); } };
+  const saveSubmission = (event) => {
+    event.preventDefault();
+    if (loadedSubmissionId !== submissionId || submissionConflict || !hackathonSubmissionsOpen(hackathon)) return;
+    return act(async () => {
+      setSubmissionError("");
+      const { data } = await api.put(`/hackathon-teams/${team.id}/submission`, submissionForm);
+      setSubmission(data.data);
+      setSubmissionForm((current) => ({ ...current, revision: data.data.revision, checklist: data.data.checklist }));
+    }, "Submission saved", { submissionAction: true });
+  };
+  const finalSubmit = () => {
+    if (submissionConflict) return;
+    return act(async () => {
+      setSubmissionError("");
+      const { data } = await api.post(`/hackathon-teams/${team.id}/submission/submit`, { revision: submission.revision, confirm: true });
+      setSubmission(data.data); setSubmitOpen(false);
+    }, "Hackathon entry submitted", { submissionAction: true });
+  };
+  const dirtySubmission = submissionHasEdits(submissionForm, submission);
+  useEffect(() => {
+    if (!dirtySubmission) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtySubmission]);
+  const canManageSubmission = hackathon && hackathonSubmissionsOpen(hackathon);
+  const cover = safeHttpsUrl(hackathon?.cover_url);
+  const organizerRegistration = safeHttpsUrl(hackathon?.registration_url);
 
-  if (error) return <TeamShell><main className="mx-auto max-w-3xl px-4 py-24 text-center"><h1 className="text-2xl font-semibold">Hackathon unavailable</h1><p className="mt-3 text-[#8a8f98]">{error}</p><Link to="/hackathons" className="team-button-primary mt-6">Browse Hackathons</Link></main></TeamShell>;
+  if (error && !hackathon) return <TeamShell><main className="mx-auto max-w-3xl px-4 py-24 text-center"><h1 className="text-2xl font-semibold">Hackathon unavailable</h1><p className="mt-3 text-[#8a8f98]">{error}</p><Link to="/hackathons" className="team-button-primary mt-6">Browse Hackathons</Link><button type="button" onClick={load} className="team-button-secondary mt-3">Retry</button></main></TeamShell>;
   if (!hackathon) return <TeamShell><main className="flex min-h-[70dvh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" aria-label="Loading Hackathon" /></main></TeamShell>;
 
-  return <TeamShell><main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+  return <TeamShell><main className="market-dashboard collab-page career-page">
     <Link to="/hackathons" className="inline-flex items-center gap-2 text-sm text-[#8a8f98] hover:text-white"><ArrowLeft className="h-4 w-4" /> All Hackathons</Link>
-    <header className="mt-6 overflow-hidden rounded-2xl border border-[#23252a] bg-[#0f1011]"><div className="h-1 bg-[#5e6ad2]" /><div className="p-5 sm:p-8 lg:p-10"><div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between"><div className="max-w-3xl"><div className="flex flex-wrap items-center gap-2"><span className="team-chip">{HACKATHON_STATUS_LABELS[hackathon.status]}</span><span className="team-chip">{HACKATHON_MODE_LABELS[hackathon.mode]}</span></div><p className="mt-5 text-sm text-[#828fff]">{hackathon.organizer_name}</p><h1 className="mt-2 text-3xl font-semibold tracking-[-0.05em] sm:text-5xl lg:text-6xl">{hackathon.name}</h1><p className="mt-4 max-w-2xl text-base leading-7 text-[#d0d6e0]">{hackathon.tagline}</p></div><PrimaryAction isAuthenticated={isAuthenticated} hackathon={hackathon} join={join} toggleLooking={toggleLooking} busy={busy} /></div></div></header>
-    <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]"><div className="min-w-0 space-y-10"><section aria-labelledby="overview-heading"><Heading id="overview-heading" title="Overview" /><p className="mt-4 whitespace-pre-line text-sm leading-7 text-[#8a8f98]">{hackathon.description || "Event details are being prepared."}</p><div className="mt-5 flex flex-wrap gap-2">{hackathon.themes.map((theme) => <span key={theme} className="team-chip">{theme}</span>)}</div></section><Timeline hackathon={hackathon} /><Requirements hackathon={hackathon} />
-      {isAuthenticated && hackathon.viewer_participation ? <section aria-labelledby="teammates-heading"><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><Heading id="teammates-heading" title="Find teammates" copy="Only visible, discoverable participants who opted into Looking for Team appear." /><button type="button" onClick={loadPeople} disabled={peopleLoading} className="team-button-secondary"><Search className="h-4 w-4" /> Find teammates</button></div>{peopleLoading ? <LoaderBlock label="Loading Hackathon teammates" /> : people.length ? <div className="mt-5 grid gap-4 xl:grid-cols-2">{people.map((person) => <PersonCard key={person.id} person={person} onCollaborate={() => setPersonDialog(person)} onInvite={team?.viewer_permissions?.manage_registration ? invite : null} />)}</div> : <p className="mt-4 text-sm text-[#62666d]">Search when you are ready to see eligible Hackathon participants.</p>}</section> : null}
-      {team ? <Workspace hackathon={hackathon} team={team} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} linkProject={linkProject} opening={opening} setOpening={setOpening} createOpening={createOpening} submission={submission} submissionForm={submissionForm} setSubmissionValue={setSubmissionValue} toggleChecklist={toggleChecklist} saveSubmission={saveSubmission} setSubmitOpen={setSubmitOpen} busy={busy} /> : null}
-    </div><aside className="space-y-4 lg:sticky lg:top-24 lg:self-start"><EventFacts hackathon={hackathon} />{isAuthenticated && !team ? <TeamRegistration teams={teams} selectedTeam={selectedTeam} setSelectedTeam={setSelectedTeam} register={register} busy={busy} /> : null}</aside></div>
-  </main>{personDialog ? <CollaborationRequestDialog person={personDialog} hackathon={hackathon} onClose={() => setPersonDialog(null)} onSent={loadPeople} /> : null}{submitOpen ? <ConfirmActionDialog title="Submit this Team’s Hackathon entry?" description="You are submitting this Team's Hackathon entry. Final submissions are immutable in TaskNexus, including before the deadline." confirmLabel="Submit final entry" busy={busy} onClose={() => setSubmitOpen(false)} onConfirm={finalSubmit} /> : null}</TeamShell>;
-};
+    <header className="career-title">
+      <h1>{hackathon.name}</h1>
+      <p className="career-copy">{hackathon.organizer_name} · {HACKATHON_MODE_LABELS[hackathon.mode]} · {HACKATHON_STATUS_LABELS[hackathon.status]}</p>
+      {hackathon.tagline && <p className="career-copy">{hackathon.tagline}</p>}
+      <div className="identity-actions"><PrimaryAction isAuthenticated={isAuthenticated} hackathon={hackathon} join={join} toggleLooking={toggleLooking} busy={busy} />
+        {organizerRegistration && <a className="team-button-secondary" href={organizerRegistration} target="_blank" rel="noreferrer">Organizer registration <ExternalLink size={14} aria-hidden="true" /></a>}</div>
+      {organizerRegistration && <p className="career-disclosure career-copy">TaskNexus participation and organizer registration are separate.</p>}
+    </header>
+    {error && <p className="identity-error" role="alert">{error} <button type="button" onClick={load}>Refresh</button></p>}
+    {cover && <img src={cover} className="career-cover" alt="" width="1200" height="390" referrerPolicy="no-referrer" />}
+    <div className="career-detail"><div className="career-stack"><section className="career-section" aria-labelledby="overview-heading"><Heading id="overview-heading" title="Overview" /><p className="mt-4 whitespace-pre-line text-sm leading-7 text-[#8a8f98]">{hackathon.description || "No event description has been published."}</p><div className="mt-5 flex flex-wrap gap-2">{hackathon.themes.map((theme) => <span key={theme} className="team-chip">{theme}</span>)}</div></section><Timeline hackathon={hackathon} /><Requirements hackathon={hackathon} />
+      {isAuthenticated && canDiscover ? <section className="career-section" aria-labelledby="teammates-heading"><div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><Heading id="teammates-heading" title="Find teammates" copy="Only visible, discoverable participants who opted into Looking for Team appear." /><button type="button" onClick={loadPeople} disabled={peopleResource.loading} className="team-button-secondary"><Search className="h-4 w-4" /> Find teammates</button></div>{showPeople && <label className="identity-field mt-3"><span>Availability</span><select className="team-input" value={availability} onChange={(event) => setAvailability(event.target.value)}><option value="">Open or limited</option><option value="open">Open</option><option value="limited">Limited</option></select></label>}{peopleResource.error ? <p className="identity-error" role="alert">{peopleResource.error}</p> : peopleResource.loading ? <LoaderBlock label="Loading Hackathon teammates" /> : people.length ? <div className="mt-5 grid gap-4 xl:grid-cols-2">{people.map((person) => <PersonCard key={person.id} person={person} onCollaborate={() => setPersonDialog(person)} onInvite={team?.viewer_permissions?.manage_registration ? invite : null} />)}</div> : <p className="mt-4 text-sm text-[#62666d]">{showPeople ? "No visible participants match this availability." : "Search to see participants who opted in."}</p>}</section> : null}
+      {team ? <Workspace hackathon={hackathon} team={team} projects={projects} selectedProject={selectedProject} setSelectedProject={setSelectedProject} linkProject={linkProject} opening={opening} setOpening={setOpening} createOpening={createOpening} submission={submission} submissionForm={submissionForm} setSubmissionValue={setSubmissionValue} toggleChecklist={toggleChecklist} saveSubmission={saveSubmission} setSubmitOpen={setSubmitOpen} busy={busy} projectsResource={projectsResource} submissionError={submissionError} submissionConflict={submissionConflict} reloadSubmission={() => loadSubmission(true)} dirtySubmission={dirtySubmission} submissionsOpen={canManageSubmission && loadedSubmissionId === submissionId} teamDetails={<HackathonTeamDetails open={showTeamDetails} setOpen={setShowTeamDetails} memberResource={memberResource} openingResource={openingResource} teamId={team.id} />} /> : null}
+    </div><aside className="career-sidebar career-stack"><EventFacts hackathon={hackathon} />{isAuthenticated && !team && canRegister && hackathon.viewer_permissions?.participate ? <TeamRegistration teams={teams} resource={teamsResource} selectedTeam={selectedTeam} setSelectedTeam={setSelectedTeam} register={register} busy={busy} /> : null}</aside></div>
+  </main>{personDialog ? <CollaborationRequestDialog person={personDialog} hackathon={hackathon} onClose={() => setPersonDialog(null)} onSent={loadPeople} /> : null}{submitOpen ? <ConfirmActionDialog title="Submit this Team’s Hackathon entry?" description="You are submitting this Team's Hackathon entry. Final submissions are immutable in TaskNexus, including before the deadline." confirmLabel="Submit final entry" error={submissionError} busy={busy} onClose={() => { if (!operation.current) setSubmitOpen(false); }} onConfirm={finalSubmit} /> : null}</TeamShell>;
+}
 
-const PrimaryAction = ({ isAuthenticated, hackathon, join, toggleLooking, busy }) => !isAuthenticated ? <Link to="/login" className="team-button-primary shrink-0">Sign in to participate</Link> : !hackathon.viewer_participation || hackathon.viewer_participation.status === "withdrawn" ? <button type="button" onClick={join} disabled={busy || !hackathon.viewer_permissions.participate} className="team-button-primary shrink-0">Join Hackathon</button> : <div className="rounded-xl border border-[#34343a] bg-[#141516] p-4 lg:min-w-64"><p className="text-xs text-[#62666d]">Your participation</p><p className="mt-1 capitalize text-[#d0d6e0]">{hackathon.viewer_participation.status}</p><button type="button" role="switch" aria-checked={hackathon.viewer_participation.looking_for_team} onClick={toggleLooking} disabled={busy} className="team-button-secondary mt-4 w-full">{hackathon.viewer_participation.looking_for_team ? "Looking for Team: On" : "I need teammates"}</button></div>;
-const Heading = ({ id, title, copy }) => <div><p className="team-eyebrow">Hackathon workspace</p><h2 id={id} className="mt-2 text-2xl font-semibold tracking-[-0.03em]">{title}</h2>{copy ? <p className="mt-2 text-sm leading-6 text-[#8a8f98]">{copy}</p> : null}</div>;
-const Timeline = ({ hackathon }) => <section aria-labelledby="timeline-heading"><Heading id="timeline-heading" title="Timeline" /><ol className="mt-5 grid gap-3 sm:grid-cols-2" aria-label="Hackathon timeline"><TimelineItem label="Registration deadline" value={hackathon.registration_deadline} /><TimelineItem label="Event starts" value={hackathon.event_start} /><TimelineItem label="Event ends" value={hackathon.event_end} /><TimelineItem label="Submission deadline" value={hackathon.submission_deadline} /></ol></section>;
-const TimelineItem = ({ label, value }) => <li className="rounded-xl border border-[#23252a] bg-[#0f1011] p-4"><p className="text-xs text-[#62666d]">{label}</p><time className="mt-2 block text-sm text-[#d0d6e0]" dateTime={value || undefined}>{formatHackathonDate(value)}</time></li>;
-const Requirements = ({ hackathon }) => <section aria-labelledby="requirements-heading"><Heading id="requirements-heading" title="Requirements" /><div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Team size</p><p className="mt-2 text-sm text-[#d0d6e0]">{hackathon.team_size.min || 1} to {hackathon.team_size.max || "any number of"} active members</p></div><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Recommended skills</p><div className="mt-2 flex flex-wrap gap-2">{hackathon.recommended_skills.length ? hackathon.recommended_skills.map((skill) => <span key={skill.id} className="team-chip">{skill.name}</span>) : <span className="text-sm text-[#8a8f98]">No fixed skill list</span>}</div></div></div><ul className="mt-4 divide-y divide-[#23252a] rounded-xl border border-[#23252a] bg-[#0f1011]">{hackathon.submission_requirements.map((item) => <li key={item.type} className="flex items-center justify-between gap-3 px-4 py-3 text-sm"><span>{item.label}</span><span className="team-chip">{item.required ? "Required" : "Optional"}</span></li>)}</ul></section>;
-const EventFacts = ({ hackathon }) => <section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><h2 className="font-medium">Event facts</h2><dl className="mt-4 space-y-4 text-sm"><Fact icon={CalendarDays} term="Starts" value={formatHackathonDate(hackathon.event_start)} /><Fact icon={Clock3} term="Submit by" value={formatHackathonDate(hackathon.submission_deadline)} /><Fact icon={MapPin} term="Mode" value={`${HACKATHON_MODE_LABELS[hackathon.mode]}${hackathon.location?.city ? ` · ${hackathon.location.city}` : ""}`} /><Fact icon={UsersRound} term="Registered Teams" value={String(hackathon.registered_team_count)} /></dl>{hackathon.website_url ? <a href={hackathon.website_url} target="_blank" rel="noreferrer" className="team-button-secondary mt-5 w-full">Official website <ExternalLink className="h-4 w-4" /></a> : null}</section>;
-const Fact = ({ icon: Icon, term, value }) => <div className="flex gap-3"><Icon className="mt-0.5 h-4 w-4 text-[#62666d]" /><div><dt className="text-xs text-[#62666d]">{term}</dt><dd className="mt-1 text-[#d0d6e0]">{value}</dd></div></div>;
-const TeamRegistration = ({ teams, selectedTeam, setSelectedTeam, register, busy }) => <section className="rounded-xl border border-[#34343a] bg-[#0f1011] p-5"><h2 className="font-medium">I already have a Team</h2><p className="mt-2 text-sm leading-6 text-[#8a8f98]">Owners and admins may register an existing eligible Team. Team RBAC remains authoritative.</p><label className="mt-4 block"><span className="team-label">Eligible Team</span><select className="team-input" value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}><option value="">Choose a Team</option>{teams.map((team) => <option key={team.id} value={team.id}>{team.name} · {team.viewer_relationship?.role}</option>)}</select></label><button type="button" disabled={busy || !selectedTeam} onClick={register} className="team-button-primary mt-4 w-full">Register existing Team</button><Link to="/teams" className="team-button-secondary mt-2 w-full">Create or manage Teams</Link></section>;
-const Workspace = ({ hackathon, team, projects, selectedProject, setSelectedProject, linkProject, opening, setOpening, createOpening, submission, submissionForm, setSubmissionValue, toggleChecklist, saveSubmission, setSubmitOpen, busy }) => <section aria-labelledby="workspace-heading"><Heading id="workspace-heading" title="My Hackathon workspace" copy="This view links to your existing Team and Project. It does not create parallel collaboration records." /><div className="mt-5 grid gap-4 md:grid-cols-2"><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs text-[#62666d]">Registered Team</p><h3 className="mt-2 font-medium">{team.team.name}</h3><p className="mt-1 text-xs text-[#8a8f98]">{team.team.member_count} active members · {team.team.viewer_relationship.role}</p></div><span className={`team-chip ${team.eligibility.eligible ? "text-[#7ee2b8]" : "text-[#f4b860]"}`}>{team.eligibility.eligible ? "Eligible" : "Review size"}</span></div>{team.eligibility.warning ? <p className="mt-3 text-xs leading-5 text-[#f4b860]">{team.eligibility.warning}</p> : null}<Link to={`/teams/${team.team.slug}`} className="team-button-secondary mt-4 w-full">Open Team</Link></div><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Primary Project</p>{team.project ? <><h3 className="mt-2 font-medium">{team.project.name}</h3><p className="mt-1 text-xs capitalize text-[#8a8f98]">{team.project.status}</p><Link to={`/teams/${team.team.slug}/projects/${team.project.slug}`} className="team-button-secondary mt-4 w-full">Open Project</Link></> : team.viewer_permissions.link_project ? <><label className="mt-3 block"><span className="team-label">Team Project</span><select className="team-input" value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="">Choose a Project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label><button type="button" disabled={busy || !selectedProject} onClick={linkProject} className="team-button-primary mt-3 w-full"><Link2 className="h-4 w-4" /> Link Project</button></> : <p className="mt-3 text-sm text-[#8a8f98]">Ask a Team owner or admin to link the Project.</p>}<Link to={`/teams/${team.team.slug}`} className="mt-3 block text-xs text-[#828fff]">Create a normal Team Project</Link></div></div>
-  {team.viewer_permissions.manage_registration ? <form onSubmit={createOpening} className="mt-5 rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><div className="flex items-center gap-2"><BriefcaseBusiness className="h-4 w-4 text-[#828fff]" /><h3 className="font-medium">Missing role</h3></div><p className="mt-2 text-xs leading-5 text-[#8a8f98]">Publishes a normal Team Opening with this Hackathon context.</p><div className="mt-4 grid gap-3 sm:grid-cols-2"><label><span className="team-label">Opening title</span><input required minLength={3} maxLength={120} className="team-input" value={opening.title} onChange={(event) => setOpening({ ...opening, title: event.target.value })} /></label><label><span className="team-label">Role</span><select className="team-input" value={opening.role} onChange={(event) => setOpening({ ...opening, role: event.target.value })}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="sm:col-span-2"><span className="team-label">Description</span><textarea maxLength={2000} className="team-input min-h-20 resize-y" value={opening.description} onChange={(event) => setOpening({ ...opening, description: event.target.value })} /></label></div><button disabled={busy} className="team-button-secondary mt-4"><Send className="h-4 w-4" /> Publish Team Opening</button></form> : null}
-  {team.project ? <SubmissionWorkspace hackathon={hackathon} submission={submission} form={submissionForm} setValue={setSubmissionValue} toggleChecklist={toggleChecklist} save={saveSubmission} finalSubmit={() => setSubmitOpen(true)} busy={busy} canEdit={team.viewer_permissions.edit_submission} /> : <div className="mt-5 rounded-xl border border-dashed border-[#34343a] p-8 text-center"><FolderKanban className="mx-auto h-6 w-6 text-[#62666d]" /><p className="mt-3 text-sm text-[#8a8f98]">Link the primary Team Project to open the submission workspace.</p></div>}
+const PrimaryAction = ({ isAuthenticated, hackathon, join, toggleLooking, busy }) => !isAuthenticated ? <Link to="/login" className="team-button-primary shrink-0">Sign in to participate</Link> : !hackathon.viewer_participation || hackathon.viewer_participation.status === "withdrawn" ? <button type="button" onClick={join} disabled={busy || !hackathon.viewer_permissions?.participate} className="team-button-primary shrink-0">Join Hackathon</button> : <div className="identity-actions"><p className="career-state capitalize">{hackathon.viewer_participation.status.replaceAll("_", " ")}</p><button type="button" role="switch" aria-label="Looking for team" aria-checked={hackathon.viewer_participation.looking_for_team} onClick={toggleLooking} disabled={busy} className="team-button-secondary">{hackathon.viewer_participation.looking_for_team ? "Looking for Team: On" : "I need teammates"}</button></div>;
+const Heading = ({ id, title, copy }) => <div><h2 id={id}>{title}</h2>{copy ? <p className="mt-2 text-sm leading-6 text-[#8a8f98]">{copy}</p> : null}</div>;
+const Timeline = ({ hackathon }) => <section className="career-section" aria-labelledby="timeline-heading"><Heading id="timeline-heading" title="Timeline" /><ol className="career-timeline" aria-label="Hackathon timeline"><TimelineItem label="Registration deadline" value={hackathon.registration_deadline} /><TimelineItem label="Event starts" value={hackathon.event_start} /><TimelineItem label="Event ends" value={hackathon.event_end} /><TimelineItem label="Submission deadline" value={hackathon.submission_deadline} /></ol></section>;
+const TimelineItem = ({ label, value }) => <li><p className="career-copy">{label}</p><time dateTime={value || undefined}>{formatHackathonDate(value)}</time></li>;
+const Requirements = ({ hackathon }) => <section className="career-section" aria-labelledby="requirements-heading"><Heading id="requirements-heading" title="Requirements" /><div className="mt-5 grid gap-4 sm:grid-cols-2"><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Team size</p><p className="mt-2 text-sm text-[#d0d6e0]">{hackathon.team_size.min || 1} to {hackathon.team_size.max || "any number of"} active members</p></div><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Recommended skills</p><div className="mt-2 flex flex-wrap gap-2">{hackathon.recommended_skills.length ? hackathon.recommended_skills.map((skill) => <span key={skill.id} className="team-chip">{skill.name}</span>) : <span className="text-sm text-[#8a8f98]">No fixed skill list</span>}</div></div></div><ul className="mt-4 divide-y divide-[#23252a] rounded-xl border border-[#23252a] bg-[#0f1011]">{hackathon.submission_requirements.map((item) => <li key={item.type} className="flex items-center justify-between gap-3 px-4 py-3 text-sm"><span>{item.label}</span><span className="team-chip">{item.required ? "Required" : "Optional"}</span></li>)}</ul></section>;
+const EventFacts = ({ hackathon }) => <section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><h2 className="font-medium">Event facts</h2><dl className="mt-4 space-y-4 text-sm"><Fact icon={MapPin} term="Mode" value={`${HACKATHON_MODE_LABELS[hackathon.mode]}${hackathon.location?.city ? ` · ${hackathon.location.city}` : ""}`} />{Number.isInteger(hackathon.registered_team_count) && <Fact icon={UsersRound} term="Registered teams" value={hackathon.registered_team_count} />}</dl>{safeHttpsUrl(hackathon.website_url) ? <a href={safeHttpsUrl(hackathon.website_url)} target="_blank" rel="noreferrer" className="team-button-secondary mt-5 w-full">Official website <ExternalLink className="h-4 w-4" /></a> : null}</section>;
+const Fact = ({ icon: Icon, term, value }) => <div><dt className="flex items-center gap-2 career-copy"><Icon size={14} aria-hidden="true" />{term}</dt><dd className="ml-6">{value}</dd></div>;
+const TeamRegistration = ({ teams, resource, selectedTeam, setSelectedTeam, register, busy }) => <section className="rounded-xl border border-[#34343a] bg-[#0f1011] p-5"><h2 className="font-medium">Register a team</h2><p className="mt-2 text-sm leading-6 text-[#8a8f98]">Choose a team where you are an owner or admin.</p><label className="mt-4 block"><span className="team-label">Eligible Team</span><select className="team-input" disabled={resource.loading} value={selectedTeam} onChange={(event) => setSelectedTeam(event.target.value)}><option value="">Choose a Team</option>{teams.map((team) => <option key={team.id} value={team.id}>{team.name} · {team.viewer_relationship?.role}</option>)}</select></label>{resource.error && <p role="alert" className="identity-error">{resource.error} <button type="button" onClick={resource.refresh}>Retry</button></p>}<button type="button" disabled={busy || !teams.some((item) => item.id === selectedTeam)} onClick={register} className="team-button-primary mt-4 w-full">Register existing Team</button><Link to="/teams" className="team-button-secondary mt-2 w-full">Create or manage Teams</Link></section>;
+const Workspace = ({ hackathon, team, projects, selectedProject, setSelectedProject, linkProject, opening, setOpening, createOpening, submission, submissionForm, setSubmissionValue, toggleChecklist, saveSubmission, setSubmitOpen, busy, projectsResource, submissionError, submissionConflict, reloadSubmission, dirtySubmission, submissionsOpen, teamDetails }) => <section className="career-section" aria-labelledby="workspace-heading"><Heading id="workspace-heading" title="My Hackathon workspace" copy="Manage your team, linked project, and entry." /><div className="mt-5 grid gap-4 md:grid-cols-2"><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs text-[#62666d]">Registered Team</p><h3 className="mt-2 font-medium">{team.team.name}</h3><p className="mt-1 text-xs text-[#8a8f98]">{team.team.member_count} active members · {team.team.viewer_relationship.role}</p></div><span className={`team-chip ${team.eligibility.eligible ? "text-[#7ee2b8]" : "text-[#f4b860]"}`}>{team.eligibility.eligible ? "Eligible" : "Review size"}</span></div>{team.eligibility.warning ? <p className="mt-3 text-xs leading-5 text-[#f4b860]">{team.eligibility.warning}</p> : null}<Link to={`/teams/${team.team.slug}`} className="team-button-secondary mt-4 w-full">Open Team</Link></div><div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><p className="text-xs text-[#62666d]">Primary Project</p>{team.project ? <><h3 className="mt-2 font-medium">{team.project.name}</h3><p className="mt-1 text-xs capitalize text-[#8a8f98]">{team.project.status}</p><Link to={`/teams/${team.team.slug}/projects/${team.project.slug}`} className="team-button-secondary mt-4 w-full">Open Project</Link></> : team.viewer_permissions.link_project ? <><label className="mt-3 block"><span className="team-label">Team Project</span><select className="team-input" value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="">Choose a Project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>{projectsResource.error && <p role="alert" className="identity-error">{projectsResource.error} <button type="button" onClick={projectsResource.refresh}>Retry</button></p>}<button type="button" disabled={busy || !projects.some((item) => item.id === selectedProject)} onClick={linkProject} className="team-button-primary mt-3 w-full"><Link2 className="h-4 w-4" /> Link Project</button></> : <p className="mt-3 text-sm text-[#8a8f98]">Ask a Team owner or admin to link the Project.</p>}<Link to={`/teams/${team.team.slug}`} className="mt-3 block text-xs text-[#828fff]">Manage team projects</Link></div></div>
+  {teamDetails}
+  {team.viewer_permissions.manage_registration ? <form onSubmit={createOpening} className="mt-5 rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><div className="flex items-center gap-2"><BriefcaseBusiness className="h-4 w-4 text-[#828fff]" /><h3 className="font-medium">Create a team opening</h3></div><p className="mt-2 text-xs leading-5 text-[#8a8f98]">Advertise an open role for this event.</p><div className="mt-4 grid gap-3 sm:grid-cols-2"><label><span className="team-label">Opening title</span><input required minLength={3} maxLength={120} className="team-input" value={opening.title} onChange={(event) => setOpening({ ...opening, title: event.target.value })} /></label><label><span className="team-label">Role</span><select className="team-input" value={opening.role} onChange={(event) => setOpening({ ...opening, role: event.target.value })}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="sm:col-span-2"><span className="team-label">Description</span><textarea maxLength={2000} className="team-input min-h-20 resize-y" value={opening.description} onChange={(event) => setOpening({ ...opening, description: event.target.value })} /></label></div><button disabled={busy} className="team-button-secondary mt-4"><Send className="h-4 w-4" /> Publish Team Opening</button></form> : null}
+  {team.project ? <HackathonSubmissionWorkspace hackathon={hackathon} submission={submission} form={submissionForm} setValue={setSubmissionValue} toggleChecklist={toggleChecklist} save={saveSubmission} finalSubmit={() => setSubmitOpen(true)} busy={busy} canEdit={submissionsOpen && team.viewer_permissions.edit_submission} canSubmit={submissionsOpen && team.viewer_permissions.submit} issue={submissionError} conflict={submissionConflict} reload={reloadSubmission} dirty={dirtySubmission} /> : <div className="mt-5 rounded-xl border border-dashed border-[#34343a] p-8 text-center"><FolderKanban className="mx-auto h-6 w-6 text-[#62666d]" /><p className="mt-3 text-sm text-[#8a8f98]">Link the primary Team Project to open the submission workspace.</p></div>}
 </section>;
-const SubmissionWorkspace = ({ hackathon, submission, form, setValue, toggleChecklist, save, finalSubmit, busy, canEdit }) => {
-  const requirements = submission?.checklist?.length ? submission.checklist : hackathon.submission_requirements.map((item) => ({ ...item, completed: false }));
-  const manual = new Set(["team_confirmed", "required_form"]);
-  return <form onSubmit={save} className="mt-5 rounded-xl border border-[#34343a] bg-[#0f1011] p-5 sm:p-6"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><h3 className="text-lg font-medium">Submission workspace</h3><p className="mt-2 text-sm text-[#8a8f98]">Deadline: <time dateTime={hackathon.submission_deadline || undefined}>{formatHackathonDate(hackathon.submission_deadline)}</time></p></div><span className="team-chip capitalize">{submission?.status || "Not started"}</span></div><div className="mt-5 grid gap-4 sm:grid-cols-2">{[["repositoryUrl", "Repository URL"], ["demoUrl", "Demo URL"], ["presentationUrl", "Presentation / deck URL"], ["videoUrl", "Video URL"], ["submissionUrl", "Final submission URL"]].map(([key, label]) => <label key={key} className={key === "submissionUrl" ? "sm:col-span-2" : ""}><span className="team-label">{label}</span><input type="url" inputMode="url" disabled={!canEdit || submission?.status === "submitted"} className="team-input" value={form[key]} onChange={(event) => setValue(key, event.target.value)} placeholder="https://" /></label>)}</div><fieldset className="mt-6"><legend className="text-sm font-medium">Submission requirements</legend><div className="mt-3 divide-y divide-[#23252a] rounded-xl border border-[#23252a]">{requirements.map((item) => { const completed = form.checklist.find((check) => check.type === item.type)?.completed ?? item.completed; return <label key={item.type} className={`flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm ${manual.has(item.type) && canEdit && submission?.status !== "submitted" ? "cursor-pointer" : ""}`}><span>{item.label || REQUIREMENT_LABELS[item.type] || labelFor(item.type)}{item.required ? <span className="ml-2 text-xs text-[#62666d]">Required</span> : null}</span><span className={`team-chip ${completed ? "text-[#7ee2b8]" : ""}`}>{manual.has(item.type) && canEdit && submission?.status !== "submitted" ? <><input type="checkbox" className="mr-2 accent-[#5e6ad2]" checked={Boolean(completed)} onChange={() => toggleChecklist(item.type)} />{completed ? "Complete" : "Confirm"}</> : completed ? <><Check className="mr-1 inline h-3 w-3" /> Complete</> : "Missing"}</span></label>; })}</div></fieldset>{submission?.readiness ? <div className="mt-5 rounded-xl border border-[#23252a] bg-[#141516] p-4"><p className="text-sm font-medium">{submission.readiness.complete} of {submission.readiness.total} required items complete</p>{submission.readiness.missing.length ? <p className="mt-2 text-xs text-[#8a8f98]">Missing: {submission.readiness.missing.map((item) => REQUIREMENT_LABELS[item] || labelFor(item)).join(", ")}</p> : <p className="mt-2 text-xs text-[#7ee2b8]">Ready for final submission.</p>}</div> : null}<div className="mt-5 flex flex-wrap justify-end gap-2">{canEdit && submission?.status !== "submitted" ? <button disabled={busy} className="team-button-secondary"><Save className="h-4 w-4" /> Save draft</button> : null}{submission?.status === "ready" && canEdit ? <button type="button" disabled={busy} onClick={finalSubmit} className="team-button-primary"><CheckCircle2 className="h-4 w-4" /> Final submit</button> : null}</div></form>;
-};
 const LoaderBlock = ({ label }) => <div className="mt-5 flex min-h-40 items-center justify-center rounded-xl border border-[#23252a]"><Loader2 className="h-6 w-6 animate-spin text-[#828fff]" aria-label={label} /></div>;
-
-export default HackathonDetailPage;

@@ -1,10 +1,39 @@
-import { Bookmark, Briefcase as BriefcaseBusiness, CalendarClock, MapPin } from "lucide-react";
+import { Bookmark } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ELIGIBILITY_LABELS, OPPORTUNITY_TYPE_LABELS, WORK_MODE_LABELS, compensationLabel, formatDate, locationLabel } from "../../utils/opportunities";
+import { safeApplicationTarget } from "../../utils/proof";
+import { safeHttpsUrl } from "../../utils/safeHttpsUrl";
 
-const OpportunityCard = ({ opportunity, onSave, busy = false }) => {
-  const location = opportunity.work_mode === "remote" ? "Remote" : locationLabel(opportunity.locations?.[0]) || "Location published on detail";
-  return <article className="team-card flex min-w-0 flex-col"><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><div className="team-avatar">{opportunity.organization?.logo_url ? <img src={opportunity.organization.logo_url} alt="" className="h-full w-full rounded-xl object-cover" /> : (opportunity.organization?.name || "O").slice(0, 2).toUpperCase()}</div><div className="min-w-0"><Link to={`/organizations/${opportunity.organization?.slug}`} className="truncate text-xs text-[#828fff] hover:text-[#b7bdf8]">{opportunity.organization?.name}</Link><h2 className="mt-1 line-clamp-2 text-lg font-semibold tracking-[-0.025em]">{opportunity.title}</h2></div></div>{onSave ? <button type="button" disabled={busy} aria-label={opportunity.viewer_state?.saved ? "Remove saved Opportunity" : "Save Opportunity"} aria-pressed={Boolean(opportunity.viewer_state?.saved)} onClick={() => onSave(opportunity)} className={`team-icon-button ${opportunity.viewer_state?.saved ? "border-[#5e6ad2] text-[#b7bdf8]" : ""}`}><Bookmark className={`h-4 w-4 ${opportunity.viewer_state?.saved ? "fill-current" : ""}`} /></button> : null}</div><p className="mt-4 line-clamp-2 text-sm leading-6 text-[#8a8f98]">{opportunity.summary || "Review the role details and employer-published requirements."}</p><dl className="mt-5 grid gap-2 text-xs text-[#8a8f98]"><Info icon={BriefcaseBusiness} value={`${OPPORTUNITY_TYPE_LABELS[opportunity.type]} · ${WORK_MODE_LABELS[opportunity.work_mode]}`} /><Info icon={MapPin} value={location} /><Info icon={CalendarClock} value={`Deadline: ${formatDate(opportunity.application_deadline)}`} /></dl><p className="mt-3 text-xs text-[#d0d6e0]">{compensationLabel(opportunity.compensation)}</p><div className="mt-4 flex flex-wrap gap-2">{opportunity.required_skills?.slice(0, 4).map((skill) => <span key={skill.id} className="team-chip">{skill.name}</span>)}</div>{opportunity.eligibility ? <p className={`opportunity-eligibility is-${opportunity.eligibility.result} mt-4`}>{ELIGIBILITY_LABELS[opportunity.eligibility.result]}</p> : null}<Link to={`/opportunities/${opportunity.slug}`} className="team-button-primary mt-5 w-full">View Opportunity</Link></article>;
-};
-const Info = ({ icon: Icon, value }) => <div className="flex items-start gap-2"><Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#62666d]" /><dd>{value}</dd></div>;
-export default OpportunityCard;
+export default function OpportunityCard({ opportunity, onSave, busy = false, context }) {
+  const organization = opportunity.organization;
+  const organizationPath = safeApplicationTarget(`/organizations/${organization?.slug || ""}`);
+  const target = safeApplicationTarget(`/opportunities/${opportunity.slug}`);
+  const logo = safeHttpsUrl(organization?.logo_url);
+  const location = opportunity.work_mode === "remote" ? null : locationLabel(opportunity.locations?.[0]);
+  const saved = Boolean(opportunity.viewer_state?.saved);
+  return <article className="career-record">
+    <div>
+      <div className="collab-record-title">
+        {logo && <img src={logo} className="career-logo" width="40" height="40" alt="" loading="lazy" referrerPolicy="no-referrer" />}
+        <div>{organizationPath ? <Link to={organizationPath} className="career-meta">{organization.name}</Link> : <p className="career-meta">{organization?.name}</p>}
+          <h2>{target ? <Link to={target}>{opportunity.title}</Link> : opportunity.title}</h2></div>
+      </div>
+      {opportunity.summary && <p className="career-copy">{opportunity.summary}</p>}
+      {!!opportunity.required_skills?.length && <p className="career-meta">{opportunity.required_skills.slice(0, 4).map((skill) => skill.name).join(" · ")}</p>}
+      {context}
+    </div>
+    <div className="career-record-date">
+      <p>{[OPPORTUNITY_TYPE_LABELS[opportunity.type], WORK_MODE_LABELS[opportunity.work_mode], location].filter(Boolean).join(" · ")}</p>
+      <p className="career-meta">{compensationLabel(opportunity.compensation)}</p>
+      {opportunity.eligibility && <p className="career-state">{ELIGIBILITY_LABELS[opportunity.eligibility.result]}</p>}
+    </div>
+    <div className="career-record-date">
+      <span className="career-state">{opportunity.is_open === false ? "Closed" : opportunity.is_open ? "Open" : ""}</span>
+      <p className="career-meta">{opportunity.application_mode === "external" ? "Apply on employer site" : opportunity.application_mode === "tasknexus" ? "Apply on TaskNexus" : ""}</p>
+      {opportunity.application_deadline && <p className="career-meta">Deadline <time dateTime={opportunity.application_deadline}>{formatDate(opportunity.application_deadline)}</time></p>}
+      {onSave && <div><button type="button" disabled={busy} aria-pressed={saved} onClick={() => onSave(opportunity)} className="team-button-secondary">
+        <Bookmark size={15} fill={saved ? "currentColor" : "none"} aria-hidden="true" /> {saved ? "Saved" : "Save role"}
+      </button></div>}
+    </div>
+  </article>;
+}

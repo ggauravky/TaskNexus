@@ -16,3 +16,11 @@ export const compensationLabel = (value) => {
   const amount = value.min_amount != null && value.max_amount != null ? `${value.min_amount.toLocaleString()} to ${value.max_amount.toLocaleString()}` : (value.min_amount ?? value.max_amount).toLocaleString();
   return `${value.currency} ${amount} / ${value.period}`;
 };
+
+export const visibleOrganizationTabs = (permissions = {}) => [
+  "overview",
+  (permissions.create_opportunities || permissions.edit_opportunities || permissions.publish_opportunities) && "opportunities",
+  permissions.view_applicants && "applicants",
+  permissions.view_workspace && "members",
+  permissions.edit_organization && "settings",
+].filter(Boolean);
