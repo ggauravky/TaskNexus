@@ -1,12 +1,13 @@
 import { ExternalLink, FolderCheck, ShieldCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { evidenceTypeLabel, proofCountLabel, safeProofTarget, verificationLabel } from "../../utils/proof";
+import { safeHttpsUrl } from "../../utils/safeHttpsUrl";
 import { formatDate } from "../../utils/opportunities";
 
 const SkillProofConnections = ({ connections = [] }) => (
   <section aria-labelledby="skill-proof-connections-heading">
     <div className="mb-4">
-      <p className="team-eyebrow">Factual connections</p>
+      <p className="sr-only">Factual connections</p>
       <h2 id="skill-proof-connections-heading" className="mt-2 text-lg font-medium tracking-[-0.02em]">Skills connected to published work</h2>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-[#8a8f98]">These links come from canonical skills used on completed public Projects with published, contributor-approved proof.</p>
     </div>
@@ -35,7 +36,7 @@ export const ProjectProofList = ({ projects = [] }) => <ul className="mt-4 grid 
       {project.evidence.map((evidence) => <li key={evidence.id} className="min-w-0 text-xs">
         <div className="flex flex-wrap items-center gap-2"><span className={`evidence-badge is-${evidence.verification}`}><ShieldCheck className="h-3 w-3" aria-hidden="true" />{verificationLabel(evidence.verification)}</span><span className="text-[#62666d]">{evidenceTypeLabel(evidence.type)}</span></div>
         <p className="mt-2 break-words text-[#a8adb6]">{evidence.title}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-3 text-[#62666d]"><span>{formatDate(evidence.occurred_at)}</span>{evidence.source_url ? <a href={evidence.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#828fff] hover:text-[#b7bdf8]">Inspect source <ExternalLink className="h-3 w-3" aria-hidden="true" /></a> : null}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-3 text-[#62666d]"><span>{formatDate(evidence.occurred_at)}</span>{safeHttpsUrl(evidence.source_url) ? <a href={safeHttpsUrl(evidence.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#828fff] hover:text-[#b7bdf8]">Inspect source <ExternalLink className="h-3 w-3" aria-hidden="true" /></a> : null}</div>
       </li>)}
     </ul> : null}
     {safeProofTarget(project.target_path) ? <Link to={safeProofTarget(project.target_path)} className="mt-4 inline-flex min-h-11 items-center text-xs font-medium text-[#b7bdf8] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#828fff]">View Project proof</Link> : null}

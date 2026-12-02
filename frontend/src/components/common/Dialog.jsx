@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 const FOCUSABLE = [
   "a[href]",
@@ -16,6 +16,8 @@ const Dialog = ({
   descriptionId,
   panelClassName = "",
 }) => {
+  const closeRef = useRef(onClose);
+  useLayoutEffect(() => { closeRef.current = onClose; }, [onClose]);
   const panelRef = useRef(null);
   const returnFocusRef = useRef(
     typeof document === "undefined" ? null : document.activeElement,
@@ -77,7 +79,7 @@ const Dialog = ({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto rounded-xl border border-[#34343a] bg-[#0f1011] text-[#f7f8f8] shadow-2xl outline-none sm:max-h-[90dvh] ${panelClassName}`}
+        className={`max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto overscroll-contain rounded-xl border border-[#34343a] bg-[#0f1011] text-[#f7f8f8] shadow-2xl outline-none sm:max-h-[90dvh] ${panelClassName}`}
       >
         {children}
       </div>

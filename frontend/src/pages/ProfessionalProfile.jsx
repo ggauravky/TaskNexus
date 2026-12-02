@@ -1,293 +1,233 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
-import {
-  BookOpen, Check, ExternalLink, Eye, EyeOff, Globe2,
-  GraduationCap, Loader2, MapPin, Plus, Save, Shield, Sparkles, Trash2,
-} from "lucide-react";
-import toast from "react-hot-toast";
+import Dialog from "../components/common/Dialog";
+import ConfirmActionDialog from "../components/teams/ConfirmActionDialog";
 import SkillPicker from "../components/profile/SkillPicker";
+import { ShareLinkButton } from "../components/profile/PortfolioLayout";
+import {
+  ProfilePanel, ProfileField, UsernameField, PrivacyFields, CollaborationFields,
+  loadProfile, availabilityLabels, commitmentLabels, profileLabel,
+} from "../components/profile/ProfileFields";
+import "../components/profile/identity.css";
 import { useAuth } from "../context/AuthContext";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import api from "../services/api";
-import { toEditableProfile } from "../utils/profile";
+import { apiError } from "../utils/marketplace";
+import { safeHttpsUrl } from "../utils/safeHttpsUrl";
+import { toEditableProfile, changeProfileField, skillsPayload } from "../utils/profile";
 
-const INTEREST_LABELS = {
-  open_source: "Open source", startups: "Startups", ai_ml: "AI and ML",
-  web_platform: "Web platform", mobile: "Mobile", data: "Data",
-  devops: "DevOps", design_systems: "Design systems", accessibility: "Accessibility",
-  developer_tools: "Developer tools", climate_tech: "Climate tech", education: "Education",
-  data_science: "Data science", hackathons: "Hackathons", saas: "SaaS", cloud: "Cloud",
-  cybersecurity: "Cybersecurity",
-};
-const ROLE_LABELS = {
-  builder: "Builder", designer: "Designer", product_lead: "Product lead",
-  project_lead: "Project lead", reviewer: "Reviewer", mentor: "Mentor",
-  researcher: "Researcher", data_specialist: "Data specialist",
-  frontend_developer: "Frontend developer", backend_developer: "Backend developer",
-  full_stack_developer: "Full-stack developer", mobile_developer: "Mobile developer",
-  ml_engineer: "ML engineer", data_analyst: "Data analyst", ui_ux_designer: "UI/UX designer",
-  devops_engineer: "DevOps", qa_engineer: "QA", product: "Product",
-};
-const EMPTY_EDUCATION = {
-  institution: "", degreeCourse: "", fieldOfStudy: "", startYear: "",
-  endYear: "", currentlyStudying: false, description: "", position: 0,
-};
+const emptyEducation = { institution: "", degreeCourse: "", fieldOfStudy: "", startYear: "", endYear: "", currentlyStudying: false, description: "", position: 0 };
+const profileOptions = { keepData: true, keepOnError: true, fallback: "Your profile could not be loaded." };
+const links = { avatarUrl: "Avatar URL", githubUrl: "GitHub URL", linkedinUrl: "LinkedIn URL", portfolioUrl: "Portfolio URL" };
 
-const ProfessionalProfile = () => {
+export default function ProfessionalProfile() {
   const { user, updateUser } = useAuth();
-  const [bundle, setBundle] = useState(null);
-  const [form, setForm] = useState(null);
-  const [skills, setSkills] = useState([]);
-  const [educationDraft, setEducationDraft] = useState(null);
-  const [saving, setSaving] = useState(false);
+  return <ProfileEditor key={user?.id} user={user} updateUser={updateUser} />;
+}
+
+function ProfileEditor({ user, updateUser }) {
+  const resource = useWorkspaceLoader(loadProfile, profileOptions);
+  const bundle = resource.data;
+  const saved = useMemo(() => bundle && toEditableProfile(bundle), [bundle]);
+  const [draft, setDraft] = useState(null);
+  const [skillDraft, setSkillDraft] = useState(null);
+  const [education, setEducation] = useState(null);
+  const [removeEducation, setRemoveEducation] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-
-  const load = async () => {
-    const response = await api.get("/profile");
-    const data = response.data.data;
-    setBundle(data);
-    setForm(toEditableProfile(data));
-    setSkills(data.skills || []);
-  };
-
+  const [preview, setPreview] = useState(false);
+  const lock = useRef(false);
+  const firstField = useRef(null);
+  const form = draft || saved;
+  const skills = skillDraft || bundle?.skills || [];
+  const dirty = Boolean(draft && (JSON.stringify(draft) !== JSON.stringify(saved)
+    || JSON.stringify(skills) !== JSON.stringify(bundle?.skills || [])));
+  const editing = !!draft;
+  useEffect(() => { if (editing) firstField.current?.querySelector("input")?.focus(); }, [editing]);
   useEffect(() => {
-    load().catch(() => setError("We could not load your profile. Try again."));
-  }, []);
-
-  const dirty = useMemo(() => {
-    if (!bundle || !form) return false;
-    const baseline = toEditableProfile(bundle);
-    return JSON.stringify(form) !== JSON.stringify(baseline) || JSON.stringify(skills) !== JSON.stringify(bundle.skills || []);
-  }, [bundle, form, skills]);
-
-  const updateField = (name, value) => setForm((current) => ({ ...current, [name]: value }));
-  const toggleListValue = (name, value) => {
-    const current = form[name] || [];
-    if (current.includes(value)) {
-      updateField(name, current.filter((item) => item !== value));
-      return;
-    }
-    const limit = name === "interests" ? 12 : 8;
-    if (current.length >= limit) {
-      toast.error(`Choose no more than ${limit} ${name === "interests" ? "interests" : "preferred roles"}`);
-      return;
-    }
-    updateField(name, [...current, value]);
+    if (!dirty) return undefined;
+    const beforeUnload = (event) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [dirty]);
+  const change = (name, value) => setDraft((current) => changeProfileField(current, name, value));
+  const start = (action) => {
+    if (lock.current) return false;
+    lock.current = true;
+    setBusy(action); setNotice(""); setError("");
+    return true;
   };
-
-  const save = async () => {
-    setSaving(true);
-    setError("");
-    try {
-      await api.put("/profile", form);
-      await api.put("/profile/skills", {
-        skills: skills.map((skill) => ({ skillId: skill.id, proficiency: skill.proficiency, isPrimary: skill.isPrimary })),
-      });
-      await load();
-      updateUser({ ...user, profile: { ...user.profile, firstName: form.firstName, lastName: form.lastName, location: form.location, avatar: form.avatarUrl } });
-      toast.success("Profile saved");
-    } catch (requestError) {
-      const message = requestError.response?.data?.error?.message || "Profile could not be saved";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setSaving(false);
-    }
+  const finish = () => { lock.current = false; setBusy(""); };
+  const clearIfDenied = async (requestError) => {
+    if (![401, 403, 404].includes(requestError.response?.status)) return false;
+    setDraft(null); setSkillDraft(null); setEducation(null); setRemoveEducation(null); setPreview(false);
+    await resource.refresh({ discard: true });
+    return true;
   };
-
-  const saveEducation = async (event) => {
+  async function save(event) {
     event.preventDefault();
+    if (!start("profile")) return;
+    let profileSaved = false;
     try {
-      const payload = {
-        ...educationDraft,
-        startYear: Number(educationDraft.startYear),
-        endYear: educationDraft.currentlyStudying || !educationDraft.endYear ? null : Number(educationDraft.endYear),
-      };
-      if (educationDraft.id) await api.put(`/profile/education/${educationDraft.id}`, payload);
-      else await api.post("/profile/education", payload);
-      setEducationDraft(null);
-      await load();
-      toast.success("Education saved");
+      if (JSON.stringify(draft) !== JSON.stringify(saved)) {
+        const { data } = await api.put("/profile", changeProfileField(draft, "discoverable", draft.discoverable));
+        profileSaved = true;
+        const next = toEditableProfile(data.data);
+        if (user) updateUser({ ...user, profile: { ...user.profile, firstName: next.firstName, lastName: next.lastName, location: next.location, avatar: next.avatarUrl } });
+        setDraft(next);
+      }
+      if (JSON.stringify(skills) !== JSON.stringify(bundle.skills || [])) await api.put("/profile/skills", skillsPayload(skills));
+      await resource.refresh();
+      setDraft(null); setSkillDraft(null); setNotice("Profile saved.");
     } catch (requestError) {
-      toast.error(requestError.response?.data?.error?.message || "Education could not be saved");
-    }
-  };
-
-  const removeEducation = async (id) => {
+      const accessLost = await clearIfDenied(requestError);
+      if (profileSaved && !accessLost) await resource.refresh();
+      setError(`${profileSaved ? "Profile details saved. " : ""}${apiError(requestError, profileSaved ? "Your skill changes could not be saved." : "Your profile could not be saved.")}`);
+    } finally { finish(); }
+  }
+  async function persistEducation(event) {
+    event.preventDefault();
+    if (!start("education")) return;
+    const { id, ...fields } = education;
+    const payload = { ...fields, startYear: Number(fields.startYear), endYear: fields.currentlyStudying || !fields.endYear ? null : Number(fields.endYear) };
     try {
-      await api.delete(`/profile/education/${id}`);
-      await load();
-      toast.success("Education removed");
-    } catch (_error) {
-      toast.error("Education could not be removed");
-    }
-  };
+      if (id) await api.put(`/profile/education/${encodeURIComponent(id)}`, payload);
+      else await api.post("/profile/education", payload);
+      setEducation(null); await resource.refresh(); setNotice("Education saved.");
+    } catch (requestError) { await clearIfDenied(requestError); setError(apiError(requestError, "Education could not be saved.")); }
+    finally { finish(); }
+  }
+  async function deleteEducation() {
+    if (!start("remove")) return;
+    try {
+      await api.delete(`/profile/education/${encodeURIComponent(removeEducation.id)}`);
+      setRemoveEducation(null); await resource.refresh(); setNotice("Education removed.");
+    } catch (requestError) { await clearIfDenied(requestError); setError(apiError(requestError, "Education could not be removed.")); }
+    finally { finish(); }
+  }
+  const closeEducation = () => { if (!lock.current) { setEducation(null); setError(""); } };
+  const closeRemove = () => { if (!lock.current) { setRemoveEducation(null); setError(""); } };
 
-  if (error && !bundle) return <ProfileState message={error} onRetry={() => { setError(""); load().catch(() => setError("We could not load your profile. Try again.")); }} />;
-  if (!bundle || !form) return <ProfileState />;
-
-  const publicUrl = form.username ? `/u/${form.username}` : null;
-  const completion = bundle.completeness;
-
-  return (
-    <div className="profile-shell min-h-[100dvh] bg-[#010102] text-[#f7f8f8]">
-      <div className="border-b border-[#23252a] bg-[#010102]">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-end gap-2 px-4 sm:px-6 lg:px-8">
-            {publicUrl && form.visibility === "public" ? (
-              <Link to={publicUrl} target="_blank" className="profile-quiet-button">
-                View public profile <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            ) : null}
-            <button onClick={save} disabled={saving || !dirty} className="profile-primary-button">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
-              {dirty ? "Save profile" : "Saved"}
-            </button>
-        </div>
+  if (!form) return <main className="market-dashboard collab-page identity-page">
+    <header className="market-heading"><h1>Professional profile</h1></header>
+    {resource.error ? <><p role="alert">{resource.error}</p><button className="team-button-secondary" onClick={() => resource.refresh()}>Try again</button></> : <p role="status">Loading your profile…</p>}
+  </main>;
+  const publicUrl = saved?.visibility === "public" && saved.username ? `/u/${encodeURIComponent(saved.username)}` : null;
+  const completion = bundle?.completeness;
+  const avatar = safeHttpsUrl(saved?.avatarUrl);
+  const initials = `${saved?.firstName?.[0] || ""}${saved?.lastName?.[0] || ""}`.toUpperCase();
+  const savedLinks = Object.entries(links).filter(([name]) => name !== "avatarUrl").map(([name, label]) => [label.replace(" URL", ""), safeHttpsUrl(saved?.[name])]).filter(([, href]) => href);
+  return <main className="market-dashboard collab-page identity-page">
+    <header className="market-heading">
+      <div><h1>Professional profile</h1><p>Manage the identity, skills and links people can see on your portfolio.</p></div>
+      <div className="market-heading-actions">
+        {publicUrl && <Link className="team-button-secondary" to={publicUrl} target="_blank" rel="noreferrer">View public profile <ExternalLink size={14} aria-hidden="true" /></Link>}
+        {!draft && <button className="team-button-primary" onClick={() => setDraft({ ...saved })}><Pencil size={15} aria-hidden="true" /> Edit profile</button>}
       </div>
-
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
-        <section className="grid gap-8 border-b border-[#23252a] pb-10 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end">
-          <div>
-            <p className="text-sm font-medium text-[#828fff]">Professional profile</p>
-            <h1 className="mt-3 max-w-3xl text-3xl font-semibold tracking-[-0.035em] sm:text-5xl">Show collaborators how you think, build, and contribute.</h1>
-            <p className="mt-4 max-w-2xl text-base leading-7 text-[#8a8f98]">Your public page contains only the fields shown in this editor. Account, security, and marketplace details stay private.</p>
+    </header>
+    <div className="identity-status" role="status">{notice}</div>
+    {resource.error && <p role="alert" className="identity-error">{resource.error} <button onClick={() => resource.refresh()} className="team-button-secondary">Try again</button></p>}
+    {error && !education && !removeEducation && <p role="alert" className="identity-error">{error}</p>}
+    <div className="identity-editor-preview">
+      <div className="identity-stack">
+        {draft ? <form id="edit-profile" className="identity-stack" onSubmit={save}>
+          <fieldset disabled={!!busy} className="identity-stack identity-fieldset">
+            <ProfilePanel title="Identity">
+              <div className="identity-fields" ref={firstField}>
+                <ProfileField label="First name" value={form.firstName} maxLength={50} onChange={(value) => change("firstName", value)} />
+                <ProfileField label="Last name" value={form.lastName} maxLength={50} onChange={(value) => change("lastName", value)} />
+                <UsernameField value={form.username} original={saved?.username} onChange={(value) => change("username", value)} />
+                <ProfileField label="Headline" value={form.headline} maxLength={120} onChange={(value) => change("headline", value)} />
+                <ProfileField label="Bio" multiline rows={4} maxLength={2000} className="identity-wide" value={form.bio} onChange={(value) => change("bio", value)} />
+                <ProfileField label="Location" maxLength={120} value={form.location} onChange={(value) => change("location", value)} />
+                <ProfileField label="Timezone" maxLength={80} value={form.timezone} placeholder="Asia/Kolkata" onChange={(value) => change("timezone", value)} />
+              </div>
+            </ProfilePanel>
+            <ProfilePanel title="Collaboration"><CollaborationFields form={form} onChange={change} /></ProfilePanel>
+            <ProfilePanel title="Skills" description="Proficiency is self-reported. Evidence appears separately on your public profile."><SkillPicker value={skills} onChange={setSkillDraft} disabled={!!busy} /></ProfilePanel>
+            <ProfilePanel title="Links"><div className="identity-fields">{Object.entries(links).map(([name, label]) => <ProfileField key={name} label={label} type="url" placeholder="https://" value={form[name]} onChange={(value) => change(name, value)} />)}</div></ProfilePanel>
+            <ProfilePanel title="Privacy"><PrivacyFields form={form} onChange={change} /></ProfilePanel>
+          </fieldset>
+          <div className="identity-actions">
+            <button className="team-button-primary" disabled={!dirty || !!busy} type="submit">{busy === "profile" ? "Saving…" : "Save profile"}</button>
+            <button className="team-button-secondary" disabled={!!busy} type="button" onClick={() => { setDraft(null); setSkillDraft(null); setError(""); }}>{dirty ? "Discard changes" : "Close editor"}</button>
+            {dirty && <span className="identity-section-copy">Unsaved changes</span>}
           </div>
-          <div className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5">
-            <div className="flex items-end justify-between gap-3">
-              <span className="text-sm text-[#8a8f98]">Profile completeness</span>
-              <strong className="text-2xl font-semibold">{completion.percentage}%</strong>
-            </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#23252a]" aria-label={`Profile ${completion.percentage}% complete`}>
-              <div className="h-full rounded-full bg-[#5e6ad2]" style={{ width: `${completion.percentage}%` }} />
-            </div>
-            <p className="mt-3 text-xs leading-5 text-[#8a8f98]">Based only on completed profile sections. Missing: {completion.missing.slice(0, 3).join(", ") || "none"}.</p>
-            {!form.onboardingCompleted ? <Link to="/profile/onboarding" className="mt-4 inline-flex text-sm font-medium text-[#b7bdf8] hover:text-white">Finish guided setup</Link> : null}
+        </form> : <>
+          <ProfilePanel title="Identity"><div className="collab-record-title identity-account">
+            {avatar ? <img src={avatar} alt="" className="collab-avatar" width="52" height="52" referrerPolicy="no-referrer" /> : <span className="collab-avatar" aria-hidden="true">{initials}</span>}
+            <div><h3>{`${form.firstName} ${form.lastName}`.trim() || "Your profile"}</h3>{form.username && <p className="collab-muted">@{form.username}</p>}</div></div>
+            {form.headline && <p className="identity-headline">{form.headline}</p>}
+            <p className="identity-wrap">{form.bio || "Add a short bio so people can understand your work."}</p>
+            {(form.location || form.timezone) && <p className="identity-meta">{[form.location, form.timezone].filter(Boolean).join(" · ")}</p>}
+          </ProfilePanel>
+          <ProfilePanel title="Collaboration">
+            <p>{availabilityLabels[form.availability]} · {commitmentLabels[form.collaborationCommitment]}</p>
+            {!!form.preferredRoles?.length && <p className="identity-meta">{form.preferredRoles.map(profileLabel).join(" · ")}</p>}
+            {!!form.interests?.length && <p className="identity-meta">{form.interests.map(profileLabel).join(" · ")}</p>}
+          </ProfilePanel>
+          <ProfilePanel title="Skills" description="Self-reported proficiency">
+            {skills.length ? <ul className="identity-inline-list">{[...skills].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)).map((skill) =>
+              <li key={skill.id}>{skill.name} <span>{skill.proficiency}{skill.isPrimary ? " · Primary" : ""}</span></li>)}</ul> : <p>No skills added.</p>}
+          </ProfilePanel>
+        </>}
+        <ProfilePanel title="Education" actions={<button className="team-button-secondary" type="button" disabled={!!busy} onClick={() => setEducation({ ...emptyEducation })}><Plus size={15} aria-hidden="true" /> Add education</button>}>
+          {bundle?.education?.length ? <ul className="identity-records">{bundle.education.map((item) => <li key={item.id} className="identity-record-detail">
+            <strong>{item.degreeCourse}</strong><p>{item.institution}{item.fieldOfStudy ? `, ${item.fieldOfStudy}` : ""}</p>
+            <p className="identity-section-copy">{item.startYear}{item.currentlyStudying ? " – Present" : item.endYear ? ` – ${item.endYear}` : ""}</p>
+            {item.description && <p className="identity-wrap">{item.description}</p>}
+            <div className="identity-actions"><button type="button" className="team-button-secondary" onClick={() => setEducation(item)} disabled={!!busy} aria-label={`Edit ${item.degreeCourse}`}>Edit</button><button type="button" className="team-button-secondary" onClick={() => setRemoveEducation(item)} disabled={!!busy} aria-label={`Remove ${item.degreeCourse}`}>Remove</button></div>
+          </li>)}</ul> : <p className="identity-section-copy">No education entries yet.</p>}
+        </ProfilePanel>
+      </div>
+      <aside className="identity-stack">
+        {completion && <ProfilePanel title="Profile progress"><div className="identity-stat">
+          <strong>{completion.percentage}% complete</strong><progress aria-label="Profile completeness" max="100" value={completion.percentage} />
+          {!!completion.missing?.length && <p>Still to add: {completion.missing.map((item) => item.replaceAll("_", " ")).join(", ")}.</p>}
+        </div>{!form.onboardingCompleted && user?.role === "freelancer" && <Link className="market-section-link" to="/profile/onboarding">Continue guided setup</Link>}</ProfilePanel>}
+        <ProfilePanel title="Public portfolio">
+          <div className="identity-stack">
+            <p>{saved?.visibility === "public" ? "Public profile" : "Private profile"} · {saved?.discoverable ? "Listed in discovery" : "Hidden from discovery"}</p>
+            {publicUrl && <ShareLinkButton path={publicUrl} />}
+            <Link to="/contributions" className="market-section-link">Review contribution evidence</Link>
+            <button type="button" className="team-button-secondary" onClick={() => setPreview(true)}>Preview identity</button>
           </div>
-        </section>
-
-        {error ? <div role="alert" className="mt-6 rounded-lg border border-red-900/60 bg-red-950/30 px-4 py-3 text-sm text-red-200">{error}</div> : null}
-
-        <div className="mt-10 grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-8">
-            <ProfileSection icon={Sparkles} title="Identity" description="Your name, addressable username, and one-line professional focus.">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="First name" value={form.firstName} onChange={(value) => updateField("firstName", value)} maxLength={50} />
-                <Field label="Last name" value={form.lastName} onChange={(value) => updateField("lastName", value)} maxLength={50} />
-                <Field label="Username" value={form.username || ""} onChange={(value) => updateField("username", value.toLowerCase())} prefix="tasknexus.app/u/" maxLength={30} hint="3-30 characters. Start with a letter." />
-                <Field label="Headline" value={form.headline || ""} onChange={(value) => updateField("headline", value)} maxLength={120} />
-                <div className="sm:col-span-2">
-                  <label className="profile-label" htmlFor="profile-bio">Bio</label>
-                  <textarea id="profile-bio" rows={6} value={form.bio || ""} onChange={(event) => updateField("bio", event.target.value)} maxLength={2000} className="profile-input resize-y" placeholder="Describe the problems you work on, the systems you know, and how you collaborate." />
-                  <p className="mt-2 text-right text-xs text-[#62666d]">{(form.bio || "").length}/2000</p>
-                </div>
-              </div>
-            </ProfileSection>
-
-            <ProfileSection icon={MapPin} title="Collaboration" description="Set expectations without changing your account role or permissions.">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Location" value={form.location || ""} onChange={(value) => updateField("location", value)} maxLength={120} />
-                <Field label="Timezone" value={form.timezone || ""} onChange={(value) => updateField("timezone", value)} placeholder="Asia/Kolkata" maxLength={80} />
-                <Select label="Availability" value={form.availability} onChange={(value) => setForm((current) => ({ ...current, availability: value, ...(value === "unavailable" ? { discoverable: false } : {}) }))} options={{ open: "Open to collaborate", limited: "Limited availability", unavailable: "Not available" }} />
-                <Select label="Time commitment" value={form.collaborationCommitment} onChange={(value) => updateField("collaborationCommitment", value)} options={{ exploring: "Exploring", few_hours: "A few hours weekly", part_time: "Part-time", full_time: "Full-time" }} />
-              </div>
-              <ChoiceGroup label="Interests" values={form.interests} options={INTEREST_LABELS} onToggle={(value) => toggleListValue("interests", value)} />
-              <ChoiceGroup label="Preferred collaboration roles" values={form.preferredRoles} options={ROLE_LABELS} onToggle={(value) => toggleListValue("preferredRoles", value)} />
-            </ProfileSection>
-
-            <ProfileSection icon={BookOpen} title="Skills" description="Choose canonical skills, set proficiency, and identify up to five primary strengths.">
-              <SkillPicker value={skills} onChange={setSkills} disabled={saving} />
-            </ProfileSection>
-
-            <ProfileSection icon={GraduationCap} title="Education" description="Add formal education, courses, or long-form programs that support your practice.">
-              <div className="space-y-3">
-                {bundle.education.map((item) => (
-                  <div key={item.id} className="flex flex-col gap-3 rounded-xl border border-[#23252a] bg-[#0f1011] p-4 sm:flex-row sm:items-start sm:justify-between">
-                    <button type="button" onClick={() => setEducationDraft(item)} className="text-left focus:outline-none focus:ring-2 focus:ring-[#5e69d1]">
-                      <p className="font-medium text-[#f7f8f8]">{item.degreeCourse}</p>
-                      <p className="mt-1 text-sm text-[#d0d6e0]">{item.institution}{item.fieldOfStudy ? `, ${item.fieldOfStudy}` : ""}</p>
-                      <p className="mt-1 text-xs text-[#8a8f98]">{item.startYear} to {item.currentlyStudying ? "present" : item.endYear}</p>
-                    </button>
-                    <button type="button" onClick={() => removeEducation(item.id)} className="profile-icon-button" aria-label={`Remove ${item.degreeCourse}`}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
-                  </div>
-                ))}
-                {bundle.education.length === 0 ? <p className="rounded-xl border border-dashed border-[#34343a] p-5 text-sm text-[#8a8f98]">No education entries yet.</p> : null}
-                <button type="button" onClick={() => setEducationDraft({ ...EMPTY_EDUCATION })} className="profile-quiet-button"><Plus className="h-4 w-4" aria-hidden="true" /> Add education</button>
-              </div>
-              {educationDraft ? <EducationForm value={educationDraft} onChange={setEducationDraft} onCancel={() => setEducationDraft(null)} onSubmit={saveEducation} /> : null}
-            </ProfileSection>
-          </div>
-
-          <aside className="space-y-6 xl:sticky xl:top-24 xl:self-start">
-            <ProfileSection icon={Globe2} title="Links" compact>
-              <div className="space-y-4">
-                <Field label="Avatar URL" type="url" value={form.avatarUrl || ""} onChange={(value) => updateField("avatarUrl", value)} placeholder="https://" />
-                <Field label="GitHub" type="url" value={form.githubUrl || ""} onChange={(value) => updateField("githubUrl", value)} placeholder="https://github.com/..." />
-                <Field label="LinkedIn" type="url" value={form.linkedinUrl || ""} onChange={(value) => updateField("linkedinUrl", value)} placeholder="https://linkedin.com/in/..." />
-                <Field label="Portfolio" type="url" value={form.portfolioUrl || ""} onChange={(value) => updateField("portfolioUrl", value)} placeholder="https://" />
-              </div>
-            </ProfileSection>
-
-            <ProfileSection icon={Shield} title="Privacy" compact>
-              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Profile visibility">
-                {[
-                  ["public", Eye, "Public"],
-                  ["private", EyeOff, "Private"],
-                ].map(([value, Icon, label]) => (
-                  <button key={value} type="button" onClick={() => setForm((current) => ({ ...current, visibility: value, ...(value === "private" ? { discoverable: false } : {}) }))} aria-pressed={form.visibility === value} className={`min-h-20 rounded-lg border p-3 text-left ${form.visibility === value ? "border-[#5e6ad2] bg-[#5e6ad2]/15 text-white" : "border-[#34343a] text-[#8a8f98] hover:bg-[#18191a]"}`}>
-                    <Icon className="mb-2 h-4 w-4" aria-hidden="true" /><span className="text-sm font-medium">{label}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="mt-4 border-t border-[#23252a] pt-4"><div className="flex items-start justify-between gap-4"><div><p className="text-sm font-medium text-[#d0d6e0]">Appear in People Discovery</p><p className="mt-1 text-xs leading-5 text-[#8a8f98]">Separate opt-in for authenticated search and collaboration requests.</p></div><button type="button" role="switch" aria-checked={Boolean(form.discoverable)} disabled={form.visibility !== "public" || form.availability === "unavailable"} onClick={() => updateField("discoverable", !form.discoverable)} className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-[#5e69d1] disabled:cursor-not-allowed disabled:opacity-40 ${form.discoverable ? "border-[#5e6ad2] bg-[#5e6ad2]" : "border-[#34343a] bg-[#141516]"}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-transform ${form.discoverable ? "left-6" : "left-1"}`} /></button></div>{form.visibility !== "public" || form.availability === "unavailable" ? <p className="mt-3 text-xs leading-5 text-[#62666d]">Use a public profile and open or limited availability to enable discovery.</p> : null}</div>
-              <p className="mt-3 text-xs leading-5 text-[#8a8f98]">Private profiles return the same not-found response as missing profiles. Email, phone, account role, status, and marketplace data are never in the public DTO.</p>
-            </ProfileSection>
-          </aside>
-        </div>
-      </main>
+        </ProfilePanel>
+        {!editing && <ProfilePanel title="Professional links">{savedLinks.length ? <ul className="identity-inline-list">{savedLinks.map(([label, href]) =>
+          <li key={label}><a className="market-section-link" href={href} target="_blank" rel="noreferrer">{label} ↗</a></li>)}</ul> : <p className="identity-section-copy">No professional links added.</p>}</ProfilePanel>}
+      </aside>
     </div>
-  );
-};
+    {education && <EducationDialog value={education} onChange={setEducation} onClose={closeEducation} onSubmit={persistEducation} busy={!!busy} error={error} />}
+    {removeEducation && <ConfirmActionDialog title="Remove education?" error={error} description={`Remove ${removeEducation.degreeCourse} from your profile.`} confirmLabel="Remove" destructive busy={!!busy} onClose={closeRemove} onConfirm={deleteEducation} />}
+    {preview && <Dialog titleId="identity-preview" onClose={() => setPreview(false)} panelClassName="collab-dialog identity-modal max-w-lg">
+      <div className="identity-stack"><h2 id="identity-preview">Identity preview</h2>
+        <p className="identity-section-copy">{editing ? "Previewing your edits. Save to update your profile." : "Previewing your saved identity."}</p>
+        <div className="portfolio-preview"><div className="portfolio-page"><p className="portfolio-kicker">{form.username && `@${form.username}`}</p>
+          <h3 className="portfolio-lead">{form.firstName} {form.lastName}</h3>{form.headline && <p>{form.headline}</p>}{form.bio && <p className="portfolio-copy">{form.bio}</p>}</div></div>
+        <button type="button" className="team-button-secondary" onClick={() => setPreview(false)}>Close preview</button>
+      </div>
+    </Dialog>}
+  </main>;
+}
 
-const ProfileSection = ({ icon: Icon, title, description, compact = false, children }) => (
-  <section className={`rounded-xl border border-[#23252a] bg-[#0f1011] ${compact ? "p-5" : "p-5 sm:p-7"}`}>
-    <div className="mb-6 flex items-start gap-3">
-      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#34343a] bg-[#18191a] text-[#b7bdf8]"><Icon className="h-4 w-4" aria-hidden="true" /></span>
-      <div><h2 className="text-lg font-medium tracking-[-0.02em] text-[#f7f8f8]">{title}</h2>{description ? <p className="mt-1 text-sm leading-6 text-[#8a8f98]">{description}</p> : null}</div>
-    </div>
-    {children}
-  </section>
-);
-
-const Field = ({ label, value, onChange, hint, prefix, ...props }) => (
-  <label className="block">
-    <span className="profile-label">{label}</span>
-    <span className="relative block">
-      {prefix ? <span className="pointer-events-none absolute left-3 top-1/2 hidden -translate-y-1/2 text-xs text-[#62666d] sm:block">{prefix}</span> : null}
-      <input {...props} value={value} onChange={(event) => onChange(event.target.value)} className={`profile-input ${prefix ? "sm:pl-32" : ""}`} />
-    </span>
-    {hint ? <span className="mt-2 block text-xs text-[#62666d]">{hint}</span> : null}
-  </label>
-);
-
-const Select = ({ label, value, onChange, options }) => (
-  <label className="block"><span className="profile-label">{label}</span><select className="profile-input" value={value} onChange={(event) => onChange(event.target.value)}>{Object.entries(options).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
-);
-
-const ChoiceGroup = ({ label, values = [], options, onToggle }) => (
-  <fieldset className="mt-6"><legend className="profile-label">{label}</legend><div className="flex flex-wrap gap-2">{Object.entries(options).map(([value, text]) => <button key={value} type="button" aria-pressed={values.includes(value)} onClick={() => onToggle(value)} className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm ${values.includes(value) ? "border-[#5e6ad2] bg-[#5e6ad2]/15 text-[#f7f8f8]" : "border-[#34343a] text-[#8a8f98] hover:bg-[#18191a]"}`}>{values.includes(value) ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}{text}</button>)}</div></fieldset>
-);
-
-const EducationForm = ({ value, onChange, onCancel, onSubmit }) => {
-  const set = (name, next) => onChange({ ...value, [name]: next });
-  return <form onSubmit={onSubmit} className="mt-5 grid gap-4 rounded-xl border border-[#34343a] bg-[#141516] p-4 sm:grid-cols-2">
-    <Field required label="Institution" value={value.institution} onChange={(next) => set("institution", next)} maxLength={160} />
-    <Field required label="Degree or course" value={value.degreeCourse} onChange={(next) => set("degreeCourse", next)} maxLength={160} />
-    <Field label="Field of study" value={value.fieldOfStudy || ""} onChange={(next) => set("fieldOfStudy", next)} maxLength={160} />
-    <div className="grid grid-cols-2 gap-3"><Field required label="Start year" type="number" min="1900" max="2100" value={value.startYear} onChange={(next) => set("startYear", next)} /><Field label="End year" type="number" min="1900" max="2100" disabled={value.currentlyStudying} value={value.endYear || ""} onChange={(next) => set("endYear", next)} /></div>
-    <label className="flex min-h-11 items-center gap-2 text-sm text-[#d0d6e0]"><input type="checkbox" checked={value.currentlyStudying} onChange={(event) => set("currentlyStudying", event.target.checked)} className="h-4 w-4 accent-[#5e6ad2]" /> I currently study here</label>
-    <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" onClick={onCancel} className="profile-quiet-button">Cancel</button><button type="submit" className="profile-primary-button">Save education</button></div>
-  </form>;
-};
-
-const ProfileState = ({ message, onRetry }) => <div className="flex min-h-[100dvh] items-center justify-center bg-[#010102] px-4 text-[#f7f8f8]">{message ? <div className="text-center"><p>{message}</p><button type="button" onClick={onRetry} className="profile-primary-button mt-4">Try again</button></div> : <Loader2 className="h-7 w-7 animate-spin text-[#828fff]" aria-label="Loading profile" />}</div>;
-
-export default ProfessionalProfile;
+function EducationDialog({ value, onChange, onClose, onSubmit, busy, error }) {
+  const change = (name, next) => onChange({ ...value, [name]: next });
+  return <Dialog titleId="education-title" onClose={onClose} panelClassName="collab-dialog identity-modal max-w-xl">
+    <form className="identity-stack" onSubmit={onSubmit}>
+      <h2 id="education-title">{value.id ? "Edit education" : "Add education"}</h2>
+      <fieldset className="identity-fields identity-fieldset" disabled={busy}>
+        <ProfileField required label="Institution" value={value.institution} onChange={(next) => change("institution", next)} maxLength={160} />
+        <ProfileField required label="Degree or course" value={value.degreeCourse} onChange={(next) => change("degreeCourse", next)} maxLength={160} />
+        <ProfileField label="Field of study" className="identity-wide" value={value.fieldOfStudy} onChange={(next) => change("fieldOfStudy", next)} maxLength={160} />
+        <ProfileField label="Start year" required type="number" min="1900" max="2100" value={value.startYear} onChange={(next) => change("startYear", next)} />
+        <ProfileField label="End year" type="number" min={value.startYear || 1900} max="2100" disabled={value.currentlyStudying} value={value.endYear} onChange={(next) => change("endYear", next)} />
+        <label className="identity-check identity-wide"><input type="checkbox" checked={value.currentlyStudying} onChange={(event) => change("currentlyStudying", event.target.checked)} /> I currently study here</label>
+        <ProfileField label="Description" className="identity-wide" multiline rows={3} value={value.description} onChange={(next) => change("description", next)} maxLength={800} />
+      </fieldset>
+      {error && <p className="identity-error" role="alert">{error}</p>}
+      <div className="identity-actions"><button type="submit" className="team-button-primary" disabled={busy}>{busy ? "Saving…" : "Save education"}</button><button type="button" className="team-button-secondary" onClick={onClose} disabled={busy}>Cancel</button></div>
+    </form>
+  </Dialog>;
+}

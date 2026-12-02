@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { ArrowRight, Menu, X } from "lucide-react";
+import { NexusMark } from "./landing/LandingChrome";
 
 const links = [
   { to: "/opportunities", label: "Opportunities" },
@@ -10,7 +11,7 @@ const links = [
   { to: "/support-jar", label: "Support Jar" },
 ];
 
-const PublicNavigation = ({ dark = true }) => {
+const PublicNavigation = ({ dark = true, showNexusMark = false }) => {
   const [open, setOpen] = useState(false);
   const menuButtonRef = useRef(null);
   const panelRef = useRef(null);
@@ -71,7 +72,7 @@ const PublicNavigation = ({ dark = true }) => {
   return (
     <nav aria-label="Primary navigation" className="relative z-40 mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
       <Link to="/" className="inline-flex items-center gap-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-400">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#5e6ad2] text-[11px] font-semibold text-white" aria-hidden="true">TN</span>
+        {showNexusMark ? <NexusMark className="h-8 w-8 text-[#b1c0ff]" /> : <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#5e6ad2] text-[11px] font-semibold text-white" aria-hidden="true">TN</span>}
         <span className={`text-base font-semibold tracking-tight ${dark ? "text-white" : "text-slate-950"}`}>TaskNexus</span>
       </Link>
 

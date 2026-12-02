@@ -1,27 +1,194 @@
-import { ArrowLeft, Eye, Loader2, Rocket, Save, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import toast from "react-hot-toast";
-import TeamShell from "../components/teams/TeamShell";
+import ConfirmActionDialog from "../components/teams/ConfirmActionDialog";
+import { ProfileField, ProfilePanel } from "../components/profile/ProfileFields";
+import ShowcaseNarrative from "../components/proof/ShowcaseNarrative";
+import { EvidenceStatus } from "../components/proof/EvidenceRecord";
+import "../components/profile/identity.css";
+import { useAuth } from "../context/AuthContext";
+import { useWorkspaceLoader } from "../hooks/useWorkspaceLoader";
 import api from "../services/api";
-import { apiError } from "../utils/teams";
+import { apiError } from "../utils/marketplace";
+import { projectShowcaseEvidencePreview } from "../utils/showcasePreview";
+import { evidenceTypeLabel } from "../utils/proof";
+import { safeHttpsUrl } from "../utils/safeHttpsUrl";
 
-const empty = { headline: "", summary: "", problem: "", solution: "", outcome: "", featuredSkills: "", heroImageUrl: "", featuredEvidenceIds: [], revision: 0, status: "draft" };
-const ShowcaseEditorPage = () => {
-  const { teamSlug, projectSlug } = useParams(); const [project, setProject] = useState(null); const [form, setForm] = useState(empty); const [evidence, setEvidence] = useState([]); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { setLoading(true); try { const projectResponse = await api.get(`/projects/by-slug/${teamSlug}/${projectSlug}`); const item = projectResponse.data.data; if (!item.viewer_permissions?.manage_showcase) throw new Error("Showcase access denied"); const [showcaseResponse, evidenceResponse] = await Promise.all([api.get(`/projects/${item.id}/showcase`), api.get(`/projects/${item.id}/contributions`, { params: { limit: 100 } })]); const show = showcaseResponse.data.data; setProject(item); setEvidence(evidenceResponse.data.data || []); setForm(show ? { ...show, featuredSkills: (show.featured_skills || []).join(", "), heroImageUrl: show.hero_image_url || "", featuredEvidenceIds: show.featured_evidence_ids || [] } : empty); } catch (error) { toast.error(apiError(error, error.message)); } finally { setLoading(false); } }, [projectSlug, teamSlug]);
-  useEffect(() => { load(); }, [load]);
-  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  const toggleEvidence = (id) => set("featuredEvidenceIds", form.featuredEvidenceIds.includes(id) ? form.featuredEvidenceIds.filter((item) => item !== id) : [...form.featuredEvidenceIds, id].slice(0, 12));
-  const payload = () => ({ headline: form.headline, summary: form.summary, problem: form.problem, solution: form.solution, outcome: form.outcome, featuredSkills: form.featuredSkills.split(",").map((item) => item.trim()).filter(Boolean), heroImageUrl: form.heroImageUrl || null, featuredEvidenceIds: form.featuredEvidenceIds, revision: form.revision });
-  const save = async () => { setBusy(true); try { const response = await api.put(`/projects/${project.id}/showcase`, payload()); setForm({ ...form, ...response.data.data, featuredSkills: (response.data.data.featured_skills || []).join(", "), heroImageUrl: response.data.data.hero_image_url || "" }); toast.success("Showcase draft saved"); } catch (error) { toast.error(apiError(error)); } finally { setBusy(false); } };
-  const publish = async () => { setBusy(true); try { const saved = await api.put(`/projects/${project.id}/showcase`, payload()); const response = await api.post(`/projects/${project.id}/showcase/publish`, { revision: saved.data.data.revision }); setForm({ ...form, ...response.data.data, featuredSkills: (response.data.data.featured_skills || []).join(", "), heroImageUrl: response.data.data.hero_image_url || "" }); toast.success("Showcase published"); } catch (error) { toast.error(apiError(error)); } finally { setBusy(false); } };
-  const unpublish = async () => { setBusy(true); try { const response = await api.post(`/projects/${project.id}/showcase/unpublish`, { revision: form.revision }); setForm({ ...form, ...response.data.data }); toast.success("Showcase unpublished"); } catch (error) { toast.error(apiError(error)); } finally { setBusy(false); } };
-  if (loading) return <TeamShell><div className="flex min-h-[70dvh] items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-[#828fff]" /></div></TeamShell>;
-  if (!project) return <TeamShell><main className="mx-auto max-w-3xl px-4 py-24"><h1 className="text-2xl font-semibold">Showcase unavailable</h1></main></TeamShell>;
-  return <TeamShell><main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"><Link to={`/teams/${teamSlug}/projects/${projectSlug}/settings`} className="inline-flex items-center gap-2 text-sm text-[#8a8f98] hover:text-white"><ArrowLeft className="h-4 w-4" /> Project settings</Link><header className="mt-6 flex flex-col gap-4 border-b border-[#23252a] pb-7 lg:flex-row lg:items-end lg:justify-between"><div><p className="team-eyebrow">Publication workspace</p><h1 className="mt-2 text-4xl font-semibold tracking-[-0.045em]">Project showcase</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-[#8a8f98]">Shape a public, evidence-backed case study. Internal task descriptions and activity never cross this boundary.</p></div><div className="flex flex-wrap gap-2">{form.status === "published" ? <Link target="_blank" to={`/showcase/${teamSlug}/${projectSlug}`} className="team-button-secondary"><Eye className="h-4 w-4" /> View live</Link> : null}<button disabled={busy} onClick={save} className="team-button-secondary"><Save className="h-4 w-4" /> Save</button>{form.status === "published" ? <button disabled={busy} onClick={unpublish} className="team-button-secondary"><Undo2 className="h-4 w-4" /> Unpublish</button> : <button disabled={busy} onClick={publish} className="team-button-primary"><Rocket className="h-4 w-4" /> Publish</button>}</div></header><div className="mt-7 grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]"><div className="space-y-5"><Section title="Overview"><Field label="Headline" value={form.headline} onChange={(value) => set("headline", value)} maxLength="180" /><Area label="Summary" value={form.summary} onChange={(value) => set("summary", value)} maxLength="1000" /></Section><Section title="Problem"><Area value={form.problem} onChange={(value) => set("problem", value)} maxLength="3000" /></Section><Section title="Solution"><Area value={form.solution} onChange={(value) => set("solution", value)} maxLength="3000" /></Section><Section title="Outcome"><Area value={form.outcome} onChange={(value) => set("outcome", value)} maxLength="3000" /></Section><Section title="Skills & media"><div className="grid gap-4 sm:grid-cols-2"><Field label="Featured skills (comma separated)" value={form.featuredSkills} onChange={(value) => set("featuredSkills", value)} /><Field label="HTTPS hero image URL" type="url" value={form.heroImageUrl} onChange={(value) => set("heroImageUrl", value)} /></div></Section></div><aside><section className="sticky top-24 rounded-xl border border-[#23252a] bg-[#0f1011] p-5"><h2 className="font-medium">Featured evidence</h2><p className="mt-2 text-xs leading-5 text-[#62666d]">Choose up to 12 active records. The public serializer reduces internal records to safe generic labels.</p><div className="mt-4 max-h-[65dvh] space-y-2 overflow-y-auto pr-1">{evidence.map((item) => <label key={item.id} className="flex cursor-pointer gap-3 rounded-lg border border-[#23252a] bg-[#141516] p-3 text-sm"><input type="checkbox" className="mt-1 accent-[#5e6ad2]" checked={form.featuredEvidenceIds.includes(item.id)} onChange={() => toggleEvidence(item.id)} /><span><span className="block text-[#d0d6e0]">{item.title}</span><span className="mt-1 block text-xs text-[#62666d]">{item.type.replaceAll("_", " ")} · {item.verification.replaceAll("_", " ")}</span></span></label>)}{!evidence.length ? <p className="text-sm text-[#62666d]">No active evidence yet.</p> : null}</div></section></aside></div></main></TeamShell>;
-};
-const Section = ({ title, children }) => <section className="rounded-xl border border-[#23252a] bg-[#0f1011] p-5 sm:p-6"><h2 className="mb-5 text-lg font-medium">{title}</h2><div className="space-y-4">{children}</div></section>;
-const Field = ({ label, value, onChange, ...props }) => <label><span className="team-label">{label}</span><input {...props} className="team-input" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
-const Area = ({ label, value, onChange, ...props }) => <label>{label ? <span className="team-label">{label}</span> : null}<textarea {...props} className="team-input min-h-32 resize-y" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
-export default ShowcaseEditorPage;
+const required = { headline: 180, summary: 1000, problem: 3000, solution: 3000, outcome: 3000 };
+const statuses = { draft: "Draft", published: "Published", unpublished: "Unpublished" };
+const fieldLabel = (key) => key[0].toUpperCase() + key.slice(1);
+const empty = { headline: "", summary: "", problem: "", solution: "", outcome: "", featuredSkills: "", heroImageUrl: "", featuredEvidenceIds: [] };
+const editable = (show) => show ? {
+  ...Object.fromEntries(Object.keys(required).map((key) => [key, show[key] || ""])),
+  featuredSkills: (show.featured_skills || []).join(", "), heroImageUrl: show.hero_image_url || "", featuredEvidenceIds: show.featured_evidence_ids || [],
+} : empty;
+
+export default function ShowcaseEditorPage() {
+  const { teamSlug, projectSlug } = useParams();
+  const { user } = useAuth();
+  const slugPath = `${encodeURIComponent(teamSlug)}/${encodeURIComponent(projectSlug)}`;
+  return <ShowcaseEditor key={`${user?.id}/${slugPath}`} slugPath={slugPath} />;
+}
+
+function ShowcaseEditor({ slugPath }) {
+  const load = useCallback(async (signal) => {
+    const { data: projectResponse } = await api.get(`/projects/by-slug/${slugPath}`, { signal });
+    const project = projectResponse.data;
+    if (!project.viewer_permissions?.manage_showcase) return { forbidden: true };
+    const base = `/projects/${encodeURIComponent(project.id)}`;
+    const [showcase, contributions] = await Promise.all([
+      api.get(`${base}/showcase`, { signal }), api.get(`${base}/contributions`, { params: { limit: 100 }, signal }),
+    ]);
+    return { project, base, showcase: showcase.data.data, evidence: contributions.data.data || [], total: contributions.data.meta?.total };
+  }, [slugPath]);
+  const resource = useWorkspaceLoader(load, { keepData: true, keepOnError: true, fallback: "The showcase editor could not be loaded." });
+  const [savedOverride, setSavedOverride] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const lock = useRef(false);
+  const saved = savedOverride || resource.data?.showcase;
+  const form = draft || editable(saved);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(editable(saved));
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const protect = (event) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [dirty]);
+  const project = resource.data?.project;
+  const evidence = resource.data?.evidence || [];
+  const status = saved?.status || "draft";
+  const published = status === "published";
+  const publicPath = `/showcase/${slugPath}`;
+  const skills = form.featuredSkills.split(",").map((item) => item.trim()).filter(Boolean);
+  const change = (key, value) => setDraft((current) => ({ ...(current || editable(saved)), [key]: value }));
+  const toggle = (id) => change("featuredEvidenceIds", form.featuredEvidenceIds.includes(id)
+    ? form.featuredEvidenceIds.filter((item) => item !== id)
+    : [...form.featuredEvidenceIds, id].slice(0, 12));
+
+  let publishBlocker = Object.keys(required).some((key) => !form[key].trim()) ? "Add a headline, summary, problem, solution and outcome to publish." : "";
+  if (project?.status && project.status !== "completed") publishBlocker = "Complete the project before publishing.";
+  else if ((project?.visibility && project.visibility !== "public") || (project?.team?.visibility && project.team.visibility !== "public")) publishBlocker = "Set the team and project to public before publishing.";
+
+  const evidenceById = new Map(evidence.map((item) => [item.id, item]));
+  const previewEvidence = projectShowcaseEvidencePreview(form.featuredEvidenceIds, evidenceById);
+
+  function ask(action) { setError(""); setNotice(""); setConfirmation(action); }
+  async function run(action) {
+    if (lock.current || (conflict && action !== "reload")) return;
+    lock.current = true;
+    setBusy(action); setError(""); setNotice("");
+    let wroteDraft = false;
+    try {
+      if (action === "reload") {
+        const result = await resource.refresh();
+        if (result) {
+          setSavedOverride(null); setDraft(null); setConflict(false); setConfirmation("");
+          setNotice("Latest showcase loaded.");
+        } else setError("The latest showcase could not be loaded. Your edits are still here.");
+        return;
+      }
+      const endpoint = `${resource.data.base}/showcase`;
+      if (action === "unpublish") {
+        const response = await api.post(`${endpoint}/unpublish`, { revision: saved.revision });
+        setSavedOverride(response.data.data); setNotice("Showcase unpublished.");
+      } else {
+        if (skills.length > 12) { setError("Choose up to 12 featured skills."); return; }
+        if (form.heroImageUrl && !safeHttpsUrl(form.heroImageUrl)) { setError("Enter an HTTPS hero image URL."); return; }
+        const revision = saved?.revision ?? 0;
+        let show = saved;
+        if (action === "save" || dirty || !saved) {
+          const response = await api.put(endpoint, { ...form, featuredSkills: skills, heroImageUrl: form.heroImageUrl || null, revision });
+          show = response.data.data;
+          wroteDraft = true;
+          setSavedOverride(show); setDraft(null);
+        }
+        if (action === "publish") {
+          const response = await api.post(`${endpoint}/publish`, { revision: show.revision });
+          setSavedOverride(response.data.data); setNotice("Showcase published.");
+        } else setNotice(published ? "Live showcase updated." : "Draft saved.");
+      }
+      setConfirmation("");
+    } catch (requestError) {
+      if (requestError.response?.status === 409) { setConflict(true); setConfirmation(""); }
+      if ([401, 403, 404].includes(requestError.response?.status)) {
+        setConfirmation(""); setSavedOverride(null); setDraft(null);
+        await resource.refresh({ discard: true });
+      }
+      setError(`${wroteDraft && action === "publish" ? "Draft saved. " : ""}${apiError(requestError, "The showcase could not be updated.")}`);
+    } finally { lock.current = false; setBusy(""); }
+  }
+
+  const denied = resource.data?.forbidden || resource.status === 401 || resource.status === 403 || resource.status === 404;
+  const submit = (event) => { event.preventDefault(); if (published) ask("save"); else run("save"); };
+  const confirmText = {
+    save: ["Update live showcase?", "Saving will update the public showcase immediately.", "Update showcase"],
+    publish: ["Publish showcase?", "The case study and eligible featured evidence will be available at the public link.", "Publish showcase"],
+    unpublish: ["Unpublish showcase?", "The public link will become unavailable. Your draft and project stay in the workspace.", "Unpublish showcase"],
+    reload: ["Load latest showcase?", "Loading the latest version discards the edits currently in this editor.", "Load latest"],
+  }[confirmation];
+  return <main className="market-dashboard collab-page identity-page">
+    <Link to={`/teams/${slugPath}/settings`} className="market-section-link">Project settings</Link>
+    <header className="market-heading"><div><h1>Project showcase</h1><p>{project ? `${project.name} · ${statuses[status]}` : "Manage a public case study."}</p></div>
+      {project && <div className="market-heading-actions">
+        <a href="#showcase-preview" className="team-button-secondary">Preview draft</a>
+        {published && <Link to={publicPath} target="_blank" rel="noreferrer" className="team-button-secondary">View live showcase</Link>}
+        {published ? <button type="button" className="team-button-secondary" disabled={!!busy || conflict} onClick={() => ask("unpublish")}>Unpublish</button>
+          : <button type="button" className="team-button-primary" disabled={!!busy || conflict || !!publishBlocker} onClick={() => ask("publish")}>Publish</button>}
+      </div>}
+    </header>
+    <div className="identity-status" role="status">{notice}</div>
+    {!confirmation && error && <p className="identity-error" role="alert">{error}</p>}
+    {conflict && <div className="identity-actions"><p>The showcase changed elsewhere. Load the latest revision before writing again.</p><button type="button" className="team-button-secondary" onClick={() => ask("reload")}>Load latest revision</button></div>}
+    {denied ? <p role="alert" className="identity-error">This showcase editor is unavailable to your account.</p>
+      : !project ? (resource.error ? <div className="identity-actions"><p role="alert">{resource.error}</p><button type="button" className="team-button-secondary" onClick={() => resource.refresh()}>Try again</button></div>
+        : <p role="status">Loading showcase workspace…</p>)
+      : <>
+        {!published && publishBlocker && <p className="identity-section-copy">{publishBlocker}</p>}
+        <div className="identity-editor-preview">
+          <form onSubmit={submit} className="identity-stack">
+            <fieldset className="identity-fieldset identity-stack" disabled={!!busy}>
+              <ProfilePanel title="Overview"><div className="identity-stack">
+                <ProfileField label="Headline" value={form.headline} maxLength={required.headline} onChange={(value) => change("headline", value)} />
+                <ProfileField label="Summary" multiline rows={3} value={form.summary} maxLength={required.summary} onChange={(value) => change("summary", value)} />
+              </div></ProfilePanel>
+              <ProfilePanel title="Case study"><div className="identity-stack">
+                {["problem", "solution", "outcome"].map((key) => <ProfileField key={key} label={fieldLabel(key)} multiline rows={3} value={form[key]} maxLength={required[key]} onChange={(value) => change(key, value)} />)}
+              </div></ProfilePanel>
+              <ProfilePanel title="Skills and media"><div className="identity-stack">
+                <ProfileField label="Featured skills" hint="Separate up to 12 skills with commas." value={form.featuredSkills} onChange={(value) => change("featuredSkills", value)} />
+                <ProfileField label="Hero image URL" type="url" placeholder="https://" value={form.heroImageUrl} onChange={(value) => change("heroImageUrl", value)} />
+              </div></ProfilePanel>
+              <ProfilePanel title="Featured evidence" description={`${form.featuredEvidenceIds.length}/12 selected. Eligible records are shown using public-safe details.`}>
+                {resource.data.total > evidence.length && <p className="identity-section-copy">Showing the latest {evidence.length} of {resource.data.total} active records.</p>}
+                {form.featuredEvidenceIds.filter((id) => !evidenceById.has(id)).map((id, index) => <label key={id} className="identity-check identity-evidence-choice">
+                  <input type="checkbox" checked onChange={() => toggle(id)} /><span>Selected record {index + 1} outside this list<small>Clear the checkbox to remove it from the selection.</small></span>
+                </label>)}
+                {evidence.length ? <div className="identity-evidence-choices">{evidence.map((item) => {
+                  const selected = form.featuredEvidenceIds.includes(item.id);
+                  return <label key={item.id} className="identity-check identity-evidence-choice"><input type="checkbox" checked={selected} disabled={!selected && form.featuredEvidenceIds.length >= 12} onChange={() => toggle(item.id)} />
+                    <span className="identity-wrap">{item.title}<small>{evidenceTypeLabel(item.type)} · <EvidenceStatus verification={item.verification} />{!item.public_safe && " · Not public-safe"}</small></span>
+                  </label>;
+                })}</div> : <p className="identity-section-copy">No active evidence is available.</p>}
+              </ProfilePanel>
+            </fieldset>
+            <div className="identity-actions">
+              <button type="submit" className="team-button-primary" disabled={!!busy || conflict || !dirty}>{busy === "save" ? "Saving…" : published ? "Update showcase" : "Save draft"}</button>
+              {dirty && <button type="button" className="team-button-secondary" disabled={!!busy} onClick={() => { setDraft(null); setError(""); }}>Discard edits</button>}
+            </div>
+          </form>
+          <section className="portfolio-preview" id="showcase-preview" tabIndex="-1">
+            <header><h2>Public preview</h2><p className="portfolio-kicker">Previewing this draft. Publication applies the project’s visibility and contributor permissions.</p></header>
+            <div className="portfolio-page"><ShowcaseNarrative preview data={{
+              project, team: project.team, showcase: { ...form, featured_skills: skills, hero_image_url: form.heroImageUrl }, featured_evidence: previewEvidence,
+            }} /></div>
+          </section>
+        </div>
+      </>}
+    {confirmText && <ConfirmActionDialog title={confirmText[0]} error={error} description={confirmText[1]} confirmLabel={confirmText[2]} destructive={["unpublish", "reload"].includes(confirmation)} busy={!!busy}
+      onClose={() => { if (!lock.current) { setConfirmation(""); setError(""); } }} onConfirm={() => run(confirmation)} />}
+  </main>;
+}

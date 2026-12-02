@@ -3,14 +3,14 @@ import api from "../services/api";
 import { createDashboardRequest } from "../utils/dashboardRequest";
 import { apiError } from "../utils/marketplace";
 
-export function useDashboardResource(path, { enabled = true, params, errorMessage } = {}) {
+export function useDashboardResource(path, { enabled = true, params, errorMessage, clearOnAccessLost = false } = {}) {
   const key = path + JSON.stringify(params || {});
   const config = useRef(null);
   const [runner] = useState(createDashboardRequest);
   const [state, setState] = useState(null);
 
   useLayoutEffect(() => {
-    config.current = { enabled, key, path, params, errorMessage };
+    config.current = { enabled, key, path, params, errorMessage, clearOnAccessLost };
   });
 
   useLayoutEffect(() => runner.cancel, [runner, key, enabled]);
@@ -28,7 +28,11 @@ export function useDashboardResource(path, { enabled = true, params, errorMessag
     return runner.run(
       async (signal) => (await api.get(request.path, { params: request.params, signal })).data,
       (data) => setState({ key: request.key, data, loading: false, error: "" }),
-      (error) => setState((current) => ({ ...current, loading: false, error: apiError(error, request.errorMessage) })),
+      (error) => setState((current) => ({
+        ...current,
+        data: request.clearOnAccessLost && [401, 403, 404].includes(error.response?.status) ? null : current.data,
+        loading: false, error: apiError(error, request.errorMessage),
+      })),
     );
   }, [runner]);
 

@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 import { apiError } from "../../utils/teams";
 import { safeHttpsUrl } from "../../utils/safeHttpsUrl";
+import { EvidenceStatus } from "../proof/EvidenceRecord";
+import { evidenceTypeLabel, verificationLabel } from "../../utils/proof";
 import { formatDate } from "../../utils/projects";
 import { DashboardEmpty, DashboardMetrics, DashboardSection } from "../dashboard/DashboardWorkspace";
 import ConfirmActionDialog from "../teams/ConfirmActionDialog";
@@ -12,7 +14,7 @@ const evidenceTypes = {
   project_participation: "Participation", project_role: "Project role", project_task_completion: "Task completion",
   github_commit: "GitHub commit", github_pull_request: "GitHub pull request", external_link: "External link",
 };
-const verificationLabels = { internal_verified: "Internally verified", external_verified: "GitHub verified", unverified: "Unverified claim" };
+const verificationStates = ["internal_verified", "external_verified", "unverified"];
 const emptyForm = { type: "github_commit", title: "", sourceUrl: "", summary: "" };
 
 export default function ContributionsPanel({ project, items = [], summary = {}, onChanged }) {
@@ -50,17 +52,16 @@ export default function ContributionsPanel({ project, items = [], summary = {}, 
         {ownParticipant.show_on_profile ? "Shown on profile" : "Show published project on profile"}
       </button>
     )}>
-      <DashboardMetrics items={Object.entries(verificationLabels).map(([key, label]) => [label, summary.by_verification?.[key]])} />
+      <DashboardMetrics items={verificationStates.map((key) => [verificationLabel(key), summary.by_verification?.[key]])} />
       {items.length ? <ul className="collab-list">{items.map((item) => {
         const source = safeHttpsUrl(item.source_url);
         const own = item.user_id === user?.id && item.origin === "user";
-        const verification = verificationLabels[item.verification] || item.verification;
         return <li key={item.id} className="collab-section-body">
           <div className="collab-member-line">
             <div><h3 className="font-semibold break-words">{item.title}</h3><p className="collab-muted">
-              {evidenceTypes[item.type] || item.type}{item.participant?.display_name ? " · " + item.participant.display_name : ""}{item.occurred_at ? " · " + formatDate(item.occurred_at) : ""}
+              {evidenceTypeLabel(item.type)}{item.participant?.display_name ? " · " + item.participant.display_name : ""}{item.occurred_at ? " · " + formatDate(item.occurred_at) : ""}
             </p></div>
-            <span className="collab-status">{verification}</span>
+            <span className="collab-status"><EvidenceStatus verification={item.verification} /></span>
           </div>
           {item.summary && <p className="whitespace-pre-wrap collab-muted">{item.summary}</p>}
           <div className="collab-member-line">
