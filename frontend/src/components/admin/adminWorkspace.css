@@ -1,0 +1,97 @@
+@import "../profile/identity.css";
+
+.admin-page { max-width:85rem; }
+.admin-page > * + * { margin-top:18px; }
+.admin-heading { padding-bottom:14px; border-bottom:1px solid var(--market-line); }
+.admin-heading h1 { margin-bottom:4px; }
+.admin-muted { color:var(--market-muted); overflow-wrap:anywhere; text-wrap:pretty; }
+.admin-refresh { display:flex; flex-wrap:wrap; align-items:center; gap:5px 12px; }
+.admin-refresh > span { font-size:12px; }
+.admin-refresh > span:empty { display:none; }
+.admin-filter-panel { padding:13px; border:1px solid var(--market-line); border-radius:8px; background:var(--market-surface); }
+.admin-filter-grid { display:grid; grid-template-columns:minmax(0,1.6fr) repeat(var(--admin-filter-columns, 2),minmax(0,1fr)); gap:8px 12px; align-items:end; }
+.admin-filter-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+.admin-filter-tags { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+.admin-filter-tags li { max-width:100%; border:1px solid var(--market-line); border-radius:5px; padding:4px 8px; color:var(--market-accent); overflow-wrap:anywhere; }
+.admin-page .market-table :is(th,td) { overflow-wrap:anywhere; }
+.admin-page .market-table strong { font-weight:630; }
+.admin-page .market-table small { display:block; color:var(--market-muted); margin-top:3px; font-size:12px; }
+.admin-page .market-table .market-button { white-space:normal; }
+.admin-page :focus-visible,.admin-dialog :focus-visible { outline:2px solid var(--market-accent,#b1c0ff); outline-offset:3px; }
+.admin-section-note { padding:10px 15px; color:var(--market-muted); line-height:1.55; border-bottom:1px solid var(--market-line); }
+.admin-operations { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:15px; align-items:start; }
+.admin-queue { padding:0 15px; }
+.admin-queue li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 12px; align-items:center; padding:12px 0; }
+.admin-queue li + li { border-top:1px solid var(--market-line); }
+.admin-queue strong { font-weight:650; }
+.admin-queue small { color:var(--market-muted); display:block; font-size:13px; }
+.admin-attention-value { font-variant-numeric:tabular-nums; margin-right:6px; }
+.admin-links { display:flex; flex-wrap:wrap; gap:8px 12px; padding:12px 15px; }
+.admin-dialog { background:var(--market-panel,#151924); overflow-wrap:anywhere; }
+.admin-dialog > header,.admin-dialog > footer { padding:13px 17px; }
+.admin-dialog > header { border-bottom:1px solid var(--market-line,#303647); }
+.admin-dialog > footer { border-top:1px solid var(--market-line,#303647); }
+.admin-dialog-body { display:grid; gap:13px; padding:16px; }
+.admin-dialog-body h3 { font-weight:630; }
+.admin-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.admin-facts dt { color:var(--market-muted); font-size:12px; }
+.admin-facts dd { margin-top:3px; }
+.admin-dialog .market-button { white-space:normal; }
+.admin-status { color:var(--market-muted); }
+.admin-status[data-status="active"] { color:#a8dfc8; }
+.admin-status[data-status="suspended"] { color:#f5d09c; }
+.admin-status[data-status="blocked"] { color:#ffc0c7; }
+.admin-distribution { display:grid; gap:8px; padding:12px 15px; }
+.admin-distribution li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 10px; min-width:0; }
+.admin-distribution strong { font-variant-numeric:tabular-nums; }
+.admin-distribution meter { appearance:none; width:100%; height:7px; grid-column:1 / -1; }
+.admin-distribution meter::-webkit-meter-bar { background:#252d40; border:0; }
+.admin-distribution meter::-webkit-meter-optimum-value { background:var(--market-accent); }
+.admin-distribution meter::-moz-meter-bar { background:var(--market-accent); }
+.admin-record-caption { color:var(--market-muted); font-size:13px; }
+@container marketplace (max-width:800px) {
+  .admin-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-filter-grid > :first-child { grid-column:1 / -1; }
+  .admin-operations { grid-template-columns:1fr; }
+  .admin-page .market-table tbody .market-col-action { grid-column:1 / -1; }
+}
+@container marketplace (max-width:420px) {
+  .admin-queue li { grid-template-columns:1fr; }
+}
+@container marketplace (max-width:350px) {
+  .admin-filter-grid { grid-template-columns:1fr; }
+}
+@media (max-width:480px) {
+  .admin-facts { grid-template-columns:1fr; }
+  .admin-page .market-button { min-height:44px; }
+}
+
+.admin-users { --admin-filter-columns:3; }
+.admin-analysis-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+.admin-financial { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.admin-financial > div { padding:12px 15px; min-width:0; }
+.admin-financial > div + div { border-inline-start:1px solid var(--market-line); }
+.admin-financial dt { color:var(--market-muted); margin-bottom:5px; overflow-wrap:anywhere; }
+.admin-financial dd:first-of-type { font-size:20px; font-weight:625; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.admin-dialog-actions { border-top:1px solid var(--market-line); padding:13px 17px; }
+.admin-dialog :is(.market-button,.team-button-danger,.team-input) { min-height:44px; }
+.admin-page .market-section .market-metrics { border:0; }
+@container marketplace (max-width:640px) {
+  .admin-analysis-grid,.admin-financial { grid-template-columns:1fr; }
+  .admin-financial > div + div { border-inline-start:0; border-top:1px solid var(--market-line); }
+}
+
+.admin-overview-aside .market-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.admin-overview-aside .market-metrics > :nth-child(3) { border-inline-start:0; }
+.admin-overview-aside .market-metrics > :nth-child(n+3) { border-top:1px solid var(--market-line); }
+.admin-overview-aside .admin-links { padding:9px 0 0; }
+.admin-page .market-heading { row-gap:7px; }
+.admin-page .market-error { margin-bottom:5px; }
+@container marketplace (max-width:790px) {
+  :is(.admin-tasks,.admin-users) .market-table tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  :is(.admin-tasks,.admin-users) .market-table tbody .market-col-status { grid-row:2; grid-column:1; }
+  :is(.admin-tasks,.admin-users) .market-table tbody .market-col-action { grid-row:2; grid-column:2; text-align:end; align-self:center; }
+}
+
+.admin-page .market-status[data-status="submitted"],.admin-dialog .market-status[data-status="submitted"] { color:#c7d2ff; }
+.admin-page .market-status[data-status="disputed"],.admin-dialog .market-status[data-status="disputed"] { color:#ffc0c7; }

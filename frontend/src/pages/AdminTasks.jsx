@@ -1,37 +1,89 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Loader2, RefreshCw, Search, X } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
-import toast from "react-hot-toast";
-import Dialog from "../components/common/Dialog";
-import EmptyState from "../components/common/EmptyState";
-import StatusBadge from "../components/common/StatusBadge";
-import { Pagination, SectionCard, WorkspaceHeader } from "../components/dashboard/WorkspacePrimitives";
-import api from "../services/api";
-import { apiError, formatCurrency, formatDate, personName, taskBudget, taskDeadline, taskDescription, taskTitle } from "../utils/marketplace";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { AdminFilters, AdminHeading } from "../components/admin/AdminWorkspace";
+import TaskReviewPanel from "../components/admin/TaskReviewPanel";
+import { DashboardEmpty, DashboardPagination, DashboardResult, DashboardSection, DashboardTable } from "../components/dashboard/DashboardWorkspace";
+import { financialValue, TaskDeadline, TaskStatus } from "../components/dashboard/MarketplaceRecords";
+import { ProfileField } from "../components/profile/ProfileFields";
+import { useAuth } from "../context/AuthContext";
+import { useAdminQuery } from "../hooks/useAdminQuery";
+import { useDashboardResource } from "../hooks/useDashboardResource";
+import { adminStatusLabel, adminTaskPath, canReviewTask, isAdminAccessLost, numberLabel, validAdminId } from "../utils/adminOperations";
+import { personName, taskTitle } from "../utils/marketplace";
 
-const statuses = ["", "submitted", "under_review", "assigned", "in_progress", "delivered", "client_revision", "completed", "cancelled", "disputed"];
-const AdminTasks = () => {
-  const [params] = useSearchParams();
-  const requestedTaskId = params.get("task");
-  const [tasks, setTasks] = useState([]);
-  const [pagination, setPagination] = useState(null);
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState(params.get("status") || "");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
-  const load = useCallback(async () => { setLoading(true); try { const response = await api.get("/admin/tasks", { params: { page, limit: 15, status: status || undefined, search: debouncedSearch || undefined, sortBy: "updated_at", sortOrder: "desc" } }); const items = response.data.data?.tasks || []; setTasks(items); setPagination(response.data.meta?.pagination || null); if (requestedTaskId) setSelected(items.find((item) => item.id === requestedTaskId) || null); } catch (error) { toast.error(apiError(error, "Tasks could not be loaded")); } finally { setLoading(false); } }, [debouncedSearch, page, requestedTaskId, status]);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { const timer = window.setTimeout(() => { setPage(1); setDebouncedSearch(search.trim()); }, 250); return () => window.clearTimeout(timer); }, [search]);
-  const review = async (action) => { if (busy || !selected) return; if (action === "reject" && !reason.trim()) { toast.error("A rejection reason is required"); return; } setBusy(true); try { await api.post(`/admin/tasks/${selected.id}/review`, { action, reason: reason.trim() || undefined }); toast.success(action === "approve" ? "Task approved" : "Task rejected"); setSelected(null); setRejecting(false); setReason(""); await load(); } catch (error) { toast.error(apiError(error, "Task review could not be completed")); } finally { setBusy(false); } };
-  return <div className="min-h-screen bg-[#010102] text-[#f7f8f8]"><main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-    <WorkspaceHeader eyebrow="Admin workspace" title="Task operations" description="Review marketplace submissions and inspect task state without bypassing lifecycle rules." actions={<><Link to="/admin/dashboard" className="team-button-secondary"><ArrowLeft className="h-4 w-4" /> Overview</Link><button onClick={load} disabled={loading} className="team-button-secondary"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh</button></>} />
-    <SectionCard title="Marketplace tasks" description="Server-paginated operational queue"><div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]"><label><span className="team-label">Search task title</span><span className="relative block"><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#62666d]" /><input value={search} onChange={(event) => setSearch(event.target.value)} className="team-input pl-10" /></span></label><label><span className="team-label">Status</span><select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} className="team-input">{statuses.map((value) => <option key={value || "all"} value={value}>{value ? value.replaceAll("_", " ") : "All statuses"}</option>)}</select></label></div>{loading ? <div className="flex min-h-52 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-[#828fff]" /></div> : tasks.length ? <div className="overflow-x-auto"><table className="min-w-[760px] w-full text-left text-sm"><thead className="text-xs text-[#62666d]"><tr><th className="pb-3 pr-5 font-medium">Task</th><th className="pb-3 pr-5 font-medium">Client</th><th className="pb-3 pr-5 font-medium">Status</th><th className="pb-3 pr-5 font-medium">Budget</th><th className="pb-3 pr-5 font-medium">Deadline</th><th className="pb-3 text-right font-medium">Action</th></tr></thead><tbody className="divide-y divide-[#23252a]">{tasks.map((task) => <tr key={task.id}><td className="max-w-64 py-4 pr-5"><p className="truncate font-medium">{taskTitle(task)}</p><p className="mt-1 text-xs text-[#62666d]">{task.task_id}</p></td><td className="py-4 pr-5 text-[#8a8f98]">{personName(task.client, "Client")}</td><td className="py-4 pr-5"><StatusBadge status={task.status} /></td><td className="py-4 pr-5">{formatCurrency(taskBudget(task))}</td><td className="py-4 pr-5 text-[#8a8f98]">{formatDate(taskDeadline(task))}</td><td className="py-4 text-right"><button onClick={() => setSelected(task)} className={task.status === "submitted" ? "team-button-primary" : "team-button-secondary"}>{task.status === "submitted" ? "Review" : "Inspect"}</button></td></tr>)}</tbody></table></div> : <EmptyState title="No tasks found" description="Adjust the status or search filter." />}<Pagination pagination={pagination} onPage={setPage} disabled={loading} /></SectionCard>
-  </main>{selected ? <Dialog onClose={() => !busy && setSelected(null)} titleId="admin-task-title" panelClassName="max-w-3xl"><div className="flex items-start justify-between border-b border-[#23252a] p-5"><div><StatusBadge status={selected.status} /><h2 id="admin-task-title" className="mt-3 text-xl font-semibold">{taskTitle(selected)}</h2></div><button onClick={() => setSelected(null)} disabled={busy} className="team-icon-button" aria-label="Close task"><X className="h-4 w-4" /></button></div><div className="space-y-5 p-5"><p className="whitespace-pre-wrap text-sm leading-6 text-[#8a8f98]">{taskDescription(selected)}</p><dl className="grid gap-3 sm:grid-cols-3"><Info label="Client" value={personName(selected.client, "Client")} /><Info label="Budget" value={formatCurrency(taskBudget(selected))} /><Info label="Deadline" value={formatDate(taskDeadline(selected))} /></dl>{selected.status === "submitted" ? <div className="border-t border-[#23252a] pt-5">{rejecting ? <label><span className="team-label">Rejection reason</span><textarea autoFocus required value={reason} onChange={(event) => setReason(event.target.value)} className="team-input min-h-24 resize-y" /></label> : null}<div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button disabled={busy} onClick={() => rejecting ? setRejecting(false) : setSelected(null)} className="team-button-secondary">Cancel</button>{rejecting ? <button disabled={busy || !reason.trim()} onClick={() => review("reject")} className="team-button-danger">Confirm rejection</button> : <button disabled={busy} onClick={() => setRejecting(true)} className="team-button-danger">Reject</button>}<button disabled={busy} onClick={() => review("approve")} className="team-button-primary">Approve</button></div></div> : null}</div></Dialog> : null}</div>;
-};
-const Info = ({ label, value }) => <div className="rounded-lg border border-[#23252a] bg-[#141516] p-4"><dt className="text-xs text-[#62666d]">{label}</dt><dd className="mt-2 truncate text-sm text-[#d0d6e0]">{value}</dd></div>;
-export default AdminTasks;
+const statuses = ["submitted", "under_review", "assigned", "in_progress", "submitted_work", "qa_review", "revision_requested", "delivered", "client_revision", "completed", "cancelled", "disputed"];
+const statusLabels = { "": "All statuses", ...Object.fromEntries(statuses.map((status) => [status, adminStatusLabel(status)])) };
+const sorts = { updated_at: "Last updated", created_at: "Date created", status: "Status", priority: "Priority" };
+const columns = [["task", "Task"], ["person", "Participants"], ["status", "Status"], ["amount", "Budget"], ["due", "Deadline"], ["action", "Action"]];
+
+export default function AdminTasks() {
+  const { user } = useAuth();
+  return <TaskOperations key={user?.id} />;
+}
+
+function TaskOperations() {
+  const { params, change, select, page } = useAdminQuery();
+  const status = select("status", statusLabels);
+  const sort = select("sort", sorts, "updated_at");
+  const taskId = params.get("task");
+  const query = (params.get("q") || "").slice(0, 100).trim();
+  const [searchDraft, setSearchDraft] = useState({ query, text: query });
+  const search = searchDraft.query === query ? searchDraft.text : query;
+  if (searchDraft.query !== query) setSearchDraft({ query, text: query });
+  const setSearch = (text) => setSearchDraft({ query, text });
+  useEffect(() => {
+    const next = search.trim();
+    if (next === query) return undefined;
+    const timer = setTimeout(() => change({ q: next, page: 1 }, { replace: true }), 250);
+    return () => clearTimeout(timer);
+  }, [change, query, search]);
+  const reviewLock = useRef(false);
+  const [accessLost, setAccessLost] = useState(false);
+  const resource = useDashboardResource("/admin/tasks", {
+    clearOnAccessLost: true, enabled: !accessLost, errorMessage: "Tasks could not be loaded.",
+    params: { page, limit: 15, status: status || undefined, search: query || undefined, sortBy: sort, sortOrder: "desc" },
+  });
+  const denied = accessLost || isAdminAccessLost(resource.status);
+  const active = [search && ["search", `Title contains “${search}”`], status && ["status", statusLabels[status]],
+    sort !== "updated_at" && ["sort", sorts[sort]]].filter(Boolean);
+  const open = (id) => change({ task: id });
+  const close = () => change({ task: "" }, { replace: true });
+
+  return <main className="market-dashboard collab-page admin-page admin-tasks">
+    <AdminHeading title="Task moderation" description="Review marketplace submissions and inspect task records." resource={resource} />
+    {accessLost ? <section className="market-error" role="alert"><p>Administrator access could not be verified.</p>
+      <button type="button" className="market-button" onClick={() => setAccessLost(false)}>Check access</button></section> : <>
+      <AdminFilters search={search} label="Search task title" onSearch={setSearch} active={active}
+        onClear={() => { setSearchDraft({ query: "", text: "" }); change({ q: "", status: "", sort: "", page: 1 }); }}>
+        <ProfileField label="Task status" value={status} options={statusLabels}
+          onChange={(value) => change({ status: value, page: 1 })} />
+        <ProfileField label="Sort by" value={sort} options={sorts}
+          onChange={(value) => change({ sort: value === "updated_at" ? "" : value, page: 1 })} />
+      </AdminFilters>
+      {taskId && !validAdminId(taskId) && <section className="market-error"><p role="alert">This task link contains an invalid identifier.</p>
+        <button type="button" className="market-button" onClick={close}>Dismiss</button></section>}
+      <DashboardSection title="Marketplace tasks">
+        <DashboardResult resource={resource} label="marketplace tasks">{({ data, meta }) => <>
+          {Number.isInteger(meta?.pagination?.total) && <p className="admin-section-note" role="status">{numberLabel(meta.pagination.total)} matching tasks</p>}
+          {data?.tasks?.length ? <DashboardTable label="Marketplace moderation queue" columns={columns}
+            rows={data.tasks.map((task) => ({
+              key: task.id,
+              values: {
+                task: <><strong>{taskTitle(task)}</strong>{task.task_id && <small>{task.task_id}</small>}</>,
+                person: <><span>{personName(task.client, "Client unavailable")}</span><small>{personName(task.freelancer, "Unassigned")}</small></>,
+                status: <TaskStatus status={task.status} />,
+                amount: financialValue(task.task_details?.budget), due: <TaskDeadline task={task} />,
+                action: adminTaskPath(task.id) && (canReviewTask(task)
+                  ? <button type="button" className="market-button market-primary" onClick={() => open(task.id)} aria-label={`Review ${taskTitle(task)}`}>Review</button>
+                  : <Link className="market-record-link" to={adminTaskPath(task.id)} aria-label={`Inspect ${taskTitle(task)}`}>Inspect</Link>),
+              },
+            }))} /> : <DashboardEmpty title={active.length ? "No tasks match these filters." : "No marketplace tasks."}
+              description={active.length ? "Clear a filter or try another title." : undefined} />}
+          <DashboardPagination pagination={meta?.pagination} onPage={(value) => change({ page: value })} loading={resource.loading} />
+        </>}</DashboardResult>
+      </DashboardSection>
+    </>}
+    {!denied && validAdminId(taskId) && <TaskReviewPanel key={taskId} id={taskId} lock={reviewLock} onClose={close}
+      onAccessLost={() => setAccessLost(true)} onChanged={resource.refresh} />}
+  </main>;
+}
