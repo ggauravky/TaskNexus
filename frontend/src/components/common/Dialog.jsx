@@ -28,7 +28,8 @@ const Dialog = ({
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    const focusable = () => Array.from(panelRef.current?.querySelectorAll(FOCUSABLE) || []);
+    const focusable = () => Array.from(panelRef.current?.querySelectorAll(FOCUSABLE) || [])
+      .filter((element) => element.tabIndex >= 0 && element.getClientRects().length);
     focusable()[0]?.focus();
 
     const handleKeyDown = (event) => {

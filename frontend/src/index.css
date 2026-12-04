@@ -58,10 +58,13 @@
 }
 
 .command-palette-input::placeholder {
-  color: #62666d;
+  color: var(--tn-text-muted);
 }
 
-.command-palette-escape,
+.command-palette-input:focus-visible {
+  box-shadow: inset 0 -2px var(--tn-accent-hover);
+}
+
 .command-palette-shortcut {
   border: 1px solid #34363c;
   border-radius: 0.375rem;
@@ -72,7 +75,7 @@
 }
 
 .command-palette-results {
-  min-height: 10rem;
+  min-height: 0;
   flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -85,7 +88,7 @@
 
 .command-palette-group-label {
   padding: 0.4rem 0.65rem;
-  color: #62666d;
+  color: var(--tn-text-muted);
   font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -104,8 +107,16 @@
 }
 
 .command-palette-option.is-active {
-  background: #20232a;
-  box-shadow: inset 2px 0 #828fff;
+  background: var(--tn-surface-hover);
+  box-shadow: inset 0 0 0 1px var(--tn-accent-hover);
+}
+
+.command-palette-option mark {
+  color: var(--tn-text);
+  background: transparent;
+  text-decoration: underline;
+  text-decoration-color: var(--tn-accent-hover);
+  text-underline-offset: .15em;
 }
 
 .command-palette-state {
@@ -121,7 +132,7 @@
   gap: 0.75rem;
   border-top: 1px solid #23252a;
   padding: 0.65rem 1rem;
-  color: #62666d;
+  color: var(--tn-text-muted);
   font-size: 0.6875rem;
 }
 
@@ -535,7 +546,7 @@
   }
 
   .notification-bell {
-    @apply relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#34343a] bg-[#0f1011] text-[#d0d6e0] outline-none transition-colors hover:bg-[#18191a] hover:text-white focus:ring-2 focus:ring-[#5e69d1];
+    @apply relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#34343a] bg-[#0f1011] text-[#d0d6e0] outline-none transition-colors hover:bg-[#18191a] hover:text-white focus:ring-2 focus:ring-[#5e69d1];
   }
 
   .notification-badge {
@@ -555,7 +566,7 @@
   }
 
   .notification-row.is-unread {
-    @apply border-l-2 border-l-[#5e6ad2] bg-[#5e6ad2]/[0.06];
+    @apply bg-[var(--tn-surface-raised)];
   }
 
   .app-nav-link {

@@ -13,11 +13,16 @@ export const notificationBellLabel = (unreadCount) => {
 };
 
 export const openNotificationTarget = async (notification, markRead) => {
-  if (!notification?.target_path) return null;
-  if (notification.status === "read") return notification.target_path;
+  const target = notification?.target_path;
+  if (typeof target !== "string" || !target.startsWith("/") || target.startsWith("//")
+    || target.includes("\\") || /%/.test(target) || [...target].some((character) => {
+      const code = character.charCodeAt(0);
+      return code <= 32 || code === 127;
+    })) return null;
+  if (notification.status === "read") return target;
   try {
     const updated = await markRead(notification);
-    return updated ? notification.target_path : null;
+    return updated ? target : null;
   } catch {
     return null;
   }

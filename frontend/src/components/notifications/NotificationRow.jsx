@@ -22,11 +22,11 @@ const NotificationRow = ({ notification, pending = false, onOpen }) => {
       aria-label={`${unread ? "Unread notification" : "Notification"}: ${notification.content?.title || "Update"}`}
     >
       <span className="min-w-0 flex-1 text-left">
-        <span className="flex items-start justify-between gap-3">
-          <span className="truncate text-sm font-medium text-[#f7f8f8]">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <span className="min-w-0 break-words text-sm font-medium text-[var(--tn-text)] [overflow-wrap:anywhere]">
             {notification.content?.title || "TaskNexus update"}
           </span>
-          <span className="shrink-0 text-[11px] text-[#62666d]">
+          <span className="shrink-0 text-xs text-[var(--tn-text-muted)]">
             {formattedTime(notification.created_at)}
           </span>
         </span>
@@ -36,12 +36,12 @@ const NotificationRow = ({ notification, pending = false, onOpen }) => {
           </span>
         ) : null}
         {unread ? (
-          <span className="mt-2 inline-flex rounded-full border border-[#5e6ad2]/50 bg-[#5e6ad2]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#aeb5ff]">
+          <span className="mt-1 block text-xs font-medium text-[var(--tn-accent-hover)]">
             Unread
           </span>
         ) : null}
       </span>
-      {pending ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[#aeb5ff]" aria-label="Opening notification" /> : null}
+      {pending ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--tn-accent-hover)] motion-safe:animate-spin" aria-label="Opening notification" /> : null}
     </button>
   );
 };

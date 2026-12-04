@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { NexusMark } from "../common/NexusMark";
 
@@ -13,8 +13,11 @@ const links = [
 
 const PublicNavigation = ({ dark = true }) => {
   const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
   const menuButtonRef = useRef(null);
   const panelRef = useRef(null);
+
+  useEffect(() => { setOpen(false); }, [pathname]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -60,10 +63,14 @@ const PublicNavigation = ({ dark = true }) => {
     };
 
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const handleBreakpoint = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", handleBreakpoint);
+    document.addEventListener("pointerdown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+      desktop.removeEventListener("change", handleBreakpoint);
     };
   }, [open]);
 
@@ -94,7 +101,7 @@ const PublicNavigation = ({ dark = true }) => {
         <Link to="/login" className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary-400 ${textClass}`}>
           Sign in
         </Link>
-        <Link to="/register" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-300">
+        <Link to="/register" className="team-button-primary">
           Get started <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </div>
@@ -104,7 +111,7 @@ const PublicNavigation = ({ dark = true }) => {
         type="button"
         aria-label={open ? "Close navigation menu" : "Open navigation menu"}
         aria-expanded={open}
-        aria-controls="mobile-public-menu"
+        aria-controls={open ? "mobile-public-menu" : undefined}
         onClick={() => setOpen((value) => !value)}
         className={`inline-flex h-11 w-11 items-center justify-center rounded-lg border lg:hidden ${dark ? "border-white/10 bg-white/5 text-white" : "border-slate-200 bg-white text-slate-900"}`}
       >
@@ -119,7 +126,7 @@ const PublicNavigation = ({ dark = true }) => {
         >
           <div className="grid gap-1">
             {links.map((item) => (
-              <NavLink key={item.to} to={item.to} onClick={() => setOpen(false)} className={`rounded-lg px-3 py-3 text-sm font-medium ${textClass}`}>
+              <NavLink key={item.to} to={item.to} onClick={() => setOpen(false)} className={({ isActive }) => `rounded-lg px-3 py-3 text-sm font-medium ${isActive ? "bg-[var(--tn-surface-hover)] text-[var(--tn-text)]" : textClass}`}>
                 {item.label}
               </NavLink>
             ))}
@@ -128,7 +135,7 @@ const PublicNavigation = ({ dark = true }) => {
             <Link to="/login" onClick={() => setOpen(false)} className={`inline-flex min-h-11 items-center justify-center rounded-lg border text-sm font-semibold ${dark ? "border-white/15 text-white" : "border-slate-200 text-slate-800"}`}>
               Sign in
             </Link>
-            <Link to="/register" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-600 text-sm font-semibold text-white">
+            <Link to="/register" onClick={() => setOpen(false)} className="team-button-primary min-h-11 justify-center">
               Get started
             </Link>
           </div>

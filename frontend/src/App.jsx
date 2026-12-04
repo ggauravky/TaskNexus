@@ -10,20 +10,20 @@ import { SITE_URL, USER_ROLES } from './utils/constants';
 import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import BlogPage from './pages/BlogPage';
-import ServicesPage from './pages/ServicesPage';
-import SupportJarPage from './pages/SupportJarPage';
 import AdminLogin from './pages/AdminLogin';
 import ClientDashboard from './pages/ClientDashboard';
 import FreelancerDashboard from './pages/FreelancerDashboard';
-import AdminDashboard from './pages/AdminDashboard';
-import AdminTasks from './pages/AdminTasks';
-import AdminUsers from './pages/AdminUsers';
-import AdminAnalytics from './pages/AdminAnalytics';
 import NotFound from './pages/NotFound';
 import Loading from './components/common/Loading';
 
 const ProfessionalProfile = lazy(() => import('./pages/ProfessionalProfile'));
+const BlogPage = lazy(() => import('./pages/BlogPage'));
+const ServicesPage = lazy(() => import('./pages/ServicesPage'));
+const SupportJarPage = lazy(() => import('./pages/SupportJarPage'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const AdminTasks = lazy(() => import('./pages/AdminTasks'));
+const AdminUsers = lazy(() => import('./pages/AdminUsers'));
+const AdminAnalytics = lazy(() => import('./pages/AdminAnalytics'));
 const ProfileOnboarding = lazy(() => import('./pages/ProfileOnboarding'));
 const PublicProfile = lazy(() => import('./pages/PublicProfile'));
 const TeamsPage = lazy(() => import('./pages/TeamsPage'));
@@ -110,7 +110,7 @@ const RouteMetadata = () => {
         });
 
         document.title = metadata.title;
-        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pathname === '/' ? '#0c0e14' : '#2563eb');
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pathname === '/' ? '#0c0e14' : '#010102');
         const description = document.querySelector('meta[name="description"]');
         const robots = document.querySelector('meta[name="robots"]');
         const canonical = document.querySelector('link[rel="canonical"]');

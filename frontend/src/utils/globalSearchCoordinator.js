@@ -35,7 +35,8 @@ export const createGlobalSearchCoordinator = ({ request, delay = 250, onChange }
     try {
       const response = await request(query, { signal: activeController.signal });
       const data = response?.data?.data ?? response?.data ?? response;
-      if (!disposed && guard.isCurrent(generation) && data?.query === query) {
+      if (!disposed && guard.isCurrent(generation)) {
+        if (data?.query !== query) throw new Error("Unexpected search response");
         publish({ query, groups: data.groups || {}, loading: false, error: null });
       }
     } catch (error) {
@@ -66,13 +67,14 @@ export const createGlobalSearchCoordinator = ({ request, delay = 250, onChange }
         publish({ query, groups: {}, loading: false, error: null });
         return;
       }
-      publish({ query, groups: {}, loading: false, error: null });
+      publish({ query, groups: {}, loading: true, error: null });
       schedule(query);
     },
     retry: () => {
       const query = state.query;
       if (query.length < 2) return;
       cancelPending();
+      publish({ query, groups: {}, loading: true, error: null });
       schedule(query);
     },
     reset: () => {

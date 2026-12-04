@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import Dialog from "../common/Dialog";
 import useGlobalSearch from "../../hooks/useGlobalSearch";
@@ -29,13 +29,15 @@ const CommandPalette = ({ onClose, role }) => {
   const [activeIndex, setActiveIndex] = useState(-1);
   const normalizedQuery = query.trim().replace(/\s+/g, " ");
   const search = useGlobalSearch(query, true);
+  const searching = normalizedQuery.length >= 2 && (search.query !== normalizedQuery || search.loading);
+  const searchError = search.query === normalizedQuery ? search.error : null;
   const actions = useMemo(
     () => (normalizedQuery.length < 2 ? quickActionsFor(role) : []),
     [normalizedQuery.length, role],
   );
   const options = useMemo(
-    () => flattenPaletteOptions(actions, normalizedQuery.length >= 2 ? search.groups : {}),
-    [actions, normalizedQuery.length, search.groups],
+    () => flattenPaletteOptions(actions, normalizedQuery.length >= 2 && !searching ? search.groups : {}),
+    [actions, normalizedQuery.length, search.groups, searching],
   );
 
   useEffect(() => {
@@ -49,9 +51,11 @@ const CommandPalette = ({ onClose, role }) => {
     navigate(target);
   };
   const onKeyDown = (event) => {
-    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    if (options.length && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
-      setActiveIndex((current) => nextPaletteIndex(current, event.key, options.length));
+      const next = nextPaletteIndex(activeIndex, event.key, options.length);
+      setActiveIndex(next);
+      document.getElementById(`command-option-${next}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (event.key === "Enter" && activeIndex >= 0) {
@@ -64,11 +68,11 @@ const CommandPalette = ({ onClose, role }) => {
     .map((group) => ({ group, options: indexedOptions.filter((entry) => entry.option.group === group) }))
     .filter((entry) => entry.options.length);
   const resultCount = options.filter((option) => option.kind === "result").length;
-  const announcement = search.error
-    ? search.error
+  const announcement = searchError
+    ? searchError
     : normalizedQuery.length < 2
       ? "Quick actions available"
-      : search.loading ? "Searching" : `${resultCount} search result${resultCount === 1 ? "" : "s"}`;
+      : searching ? "Searching" : `${resultCount} search result${resultCount === 1 ? "" : "s"}`;
 
   return (
     <Dialog onClose={onClose} titleId="command-palette-title" descriptionId="command-palette-description" panelClassName="command-palette-panel overflow-hidden">
@@ -85,44 +89,48 @@ const CommandPalette = ({ onClose, role }) => {
               aria-autocomplete="list"
               aria-expanded="true"
               aria-controls="command-palette-listbox"
-              aria-activedescendant={activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
+              aria-activedescendant={options[activeIndex] ? `command-option-${activeIndex}` : undefined}
               className="command-palette-input"
               value={query}
-              placeholder="Search teams, projects, people, and work…"
+              placeholder="Search TaskNexus"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onKeyDown}
             />
           </div>
-          <kbd className="command-palette-escape" aria-hidden="true">Esc</kbd>
+          <button type="button" onClick={onClose} className="team-icon-button" aria-label="Close search">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
       <p className="sr-only" aria-live="polite">{announcement}</p>
-      <div id="command-palette-listbox" role="listbox" aria-label="Search results" className="command-palette-results">
-        {normalizedQuery.length >= 2 && search.loading ? (
-          <div className="grid gap-2 p-3" aria-hidden="true">
-            {[1, 2, 3].map((item) => <div key={item} className="h-12 animate-pulse rounded-lg bg-[#1b1d20]" />)}
-          </div>
+      <div className="command-palette-results">
+        {searching ? (
+          <p className="command-palette-state" aria-hidden="true">Searching…</p>
         ) : null}
-        {normalizedQuery.length >= 2 && search.error ? (
-          <div className="command-palette-state" role="alert">
-            <p>{search.error}</p>
+        {normalizedQuery.length >= 2 && searchError ? (
+          <div className="command-palette-state">
+            <p>{searchError}</p>
             <button type="button" className="team-button-secondary mt-3" onClick={search.retry}>Try again</button>
           </div>
         ) : null}
-        {!search.loading && !search.error ? visibleGroups.map(({ group, options: groupOptions }) => (
+        <div id="command-palette-listbox" role="listbox" aria-label="Search results" aria-busy={searching}
+          hidden={!visibleGroups.length}>
+          {visibleGroups.map(({ group, options: groupOptions }) => (
           <SearchResultGroup
             key={group}
             label={labels[group]}
             options={groupOptions}
             activeIndex={activeIndex}
+            query={normalizedQuery}
             onActive={setActiveIndex}
             onSelect={select}
           />
-        )) : null}
-        {normalizedQuery.length >= 2 && !search.loading && !search.error && resultCount === 0 ? (
+          ))}
+        </div>
+        {normalizedQuery.length >= 2 && !searching && !searchError && resultCount === 0 ? (
           <div className="command-palette-state">
             <p className="font-medium text-[#d0d6e0]">No results found</p>
-            <p className="mt-1 text-sm text-[#62666d]">Try a more specific name or title.</p>
+            <p className="mt-1 text-sm text-[var(--tn-text-muted)]">Try a more specific name or title.</p>
           </div>
         ) : null}
       </div>

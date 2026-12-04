@@ -168,9 +168,9 @@ html:has(.nexus-landing) { color-scheme: dark; }
 .nexus-hero-sample--project { top: 4%; left: 4%; }
 .nexus-hero-sample--evidence { bottom: 6%; right: 2%; }
 .nexus-hero-sample strong { font-size: clamp(13px, 1.5vw, 20px); font-weight: 620; line-height: 1.25; }
-.nexus-hero-sample > span { color: var(--nexus-muted); font-size: clamp(11px, .98vw, 13px); }
+.nexus-hero-sample > span { color: var(--nexus-muted); font-size: clamp(12px, .98vw, 13px); text-wrap: pretty; }
 .nexus-sample-label, .nexus-sample-status { display: flex; align-items: center; gap: 6px; }
-.nexus-sample-label { color: var(--nexus-accent); font-size: clamp(10px, .95vw, 12px); font-weight: 540; }
+.nexus-sample-label { color: var(--nexus-accent); font-size: 12px; font-weight: 540; }
 .nexus-sample-label svg, .nexus-sample-status svg { flex: none; }
 .nexus-sample-progress { margin-top: 5px; padding-top: 6px; border-top: 1px solid #394363; }
 

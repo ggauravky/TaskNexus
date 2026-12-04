@@ -66,7 +66,7 @@ const NotificationPanel = ({
       <header className="flex items-start justify-between gap-3 border-b border-[#23252a] p-4">
         <div>
           <h2 id="notification-panel-title" className="text-sm font-semibold text-[#f7f8f8]">Notifications</h2>
-          <p className="mt-0.5 text-xs text-[#8a8f98]">{unreadCount ? `${unreadCount} unread` : "You are all caught up"}</p>
+          {!loading && (!error || notifications.length > 0) && <p className="mt-0.5 text-xs text-[var(--tn-text-muted)]" aria-live="polite">{unreadCount} unread</p>}
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -96,7 +96,7 @@ const NotificationPanel = ({
       <div className="notification-list" aria-live="polite">
         {loading && !notifications.length ? (
           <div className="flex min-h-40 items-center justify-center text-sm text-[#8a8f98]">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading notifications
+            <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> Loading notifications
           </div>
         ) : notifications.length ? notifications.map((notification) => (
           <NotificationRow
@@ -105,10 +105,10 @@ const NotificationPanel = ({
             pending={pendingIds.includes(notification.id)}
             onOpen={onOpen}
           />
-        )) : (
+        )) : !error && (
           <div className="px-5 py-10 text-center">
             <p className="text-sm font-medium text-[#d0d6e0]">No notifications yet</p>
-            <p className="mt-1 text-xs leading-5 text-[#737780]">Task, team, and application updates will appear here.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--tn-text-muted)]">Task, team, and application updates will appear here.</p>
           </div>
         )}
       </div>

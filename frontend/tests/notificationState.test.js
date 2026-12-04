@@ -19,6 +19,19 @@ const item = (id, status = "unread", overrides = {}) => ({
   ...overrides,
 });
 
+test("notification destinations must be app-relative before any read action is sent", async () => {
+  const destinations = ["https://example.invalid/", "//example.invalid/", "/\\example.invalid/", "/%2fexample.invalid", "/\n/example.invalid"];
+  for (const target_path of destinations) {
+    const notification = item("1", "unread", { target_path });
+    const result = await openNotificationTarget(notification, () => assert.fail("Unsafe destination must not mark a notification read"));
+    assert.equal(result, null);
+  }
+  const taskPath = "/tasks/193298fa-5501-4284-a0fb-efdde0d4e93d?tab=activity";
+  assert.equal(await openNotificationTarget(item("1", "read", { target_path: taskPath })), taskPath);
+  const openings = "/teams/fieldnotes/settings#openings";
+  assert.equal(await openNotificationTarget(item("2", "read", { target_path: openings })), openings);
+});
+
 test("server refresh is authoritative and keeps only eight recent rows", () => {
   const notifications = Array.from({ length: 10 }, (_, index) => item(String(index)));
   const state = notificationReducer(INITIAL_NOTIFICATION_STATE, {

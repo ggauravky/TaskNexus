@@ -1,215 +1,89 @@
-import { useMemo, useState } from "react";
-import { HeartHandshake, Loader2, Sparkles } from "lucide-react";
-import toast from "react-hot-toast";
-import api from "../services/api";
+import { useState } from "react";
 import PublicSiteLayout from "../components/marketing/PublicSiteLayout";
+import { EmailReceipt, PublicField, PublicFormError, usePublicSubmission } from "../components/marketing/PublicForm";
 
 const presetAmounts = [10, 25, 50, 100];
+const initialForm = { fullName: "", email: "", amount: 25, currency: "USD", message: "" };
 
-const initialForm = {
-  fullName: "",
-  email: "",
-  amount: 25,
-  currency: "USD",
-  message: "",
-};
+function amountLabel(amount, currency) {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amount));
+  } catch {
+    return [currency, amount].join(" ");
+  }
+}
 
-const SupportJarPage = () => {
+export default function SupportJarPage() {
   const [formData, setFormData] = useState(initialForm);
-  const [loading, setLoading] = useState(false);
-  const [successState, setSuccessState] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const { submit, pending, error } = usePublicSubmission("/public/support-jar", "Unable to record support right now.");
+  const handleChange = ({ target: { name, value } }) => setFormData((previous) => ({ ...previous, [name]: value }));
 
-  const formattedAmount = useMemo(() => {
-    try {
-      return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: formData.currency || "USD",
-      }).format(Number(formData.amount || 0));
-    } catch (error) {
-      return `${formData.currency} ${formData.amount}`;
-    }
-  }, [formData.amount, formData.currency]);
-
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormData((previous) => ({
-      ...previous,
-      [name]: name === "amount" ? value : value,
-    }));
-  };
-
-  const handleSubmit = async (event) => {
+  async function handleSubmit(event) {
     event.preventDefault();
-    setLoading(true);
+    setReceipt(null);
+    const response = await submit({
+      ...formData,
+      fullName: formData.fullName.trim(),
+      email: formData.email.trim().toLowerCase(),
+      amount: Number(formData.amount),
+      currency: formData.currency.trim().toUpperCase(),
+      message: formData.message.trim(),
+    });
+    if (!response) return;
+    setReceipt(response.data || {});
+    setFormData(initialForm);
+  }
 
-    try {
-      const payload = {
-        ...formData,
-        fullName: formData.fullName.trim(),
-        email: formData.email.trim().toLowerCase(),
-        amount: Number(formData.amount),
-        currency: formData.currency.trim().toUpperCase(),
-        message: formData.message.trim(),
-      };
-
-      const response = await api.post("/public/support-jar", payload);
-      const contribution = response.data?.data?.contribution;
-      setSuccessState({
-        amount: contribution?.amount,
-        currency: contribution?.currency,
-        name: contribution?.full_name,
-      });
-      setFormData(initialForm);
-      toast.success("Support pledge recorded. No payment was processed.");
-    } catch (error) {
-      const message =
-        error.response?.data?.error?.message || "Unable to record support right now.";
-      toast.error(message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { amount, currency } = formData;
+  const contribution = receipt?.contribution;
 
   return (
-    <PublicSiteLayout
-      eyebrow="Support Jar"
-      title="If the work helps, record your support."
-      subtitle="The support jar records a non-binding expression of support and sends a thank-you email. It does not collect or transfer money."
-      heroAside={
-        <div className="space-y-5 text-white">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-slate-200">
-            <HeartHandshake className="h-4 w-4" />
-            Appreciation
+    <PublicSiteLayout title="Support Jar" subtitle="If TaskNexus helped you, you can leave a note and record a non-binding pledge.">
+      <div className="public-columns public-support-columns">
+        <section className="public-support-note" aria-labelledby="pledge-explainer">
+          <h2 id="pledge-explainer" className="public-section-title">How the pledge works</h2>
+          <p>The jar records your intended amount and any note you leave. No payment method is requested and no money changes hands.</p>
+        </section>
+        <div>
+          <div aria-live="polite">
+            {receipt && <section className="public-receipt" aria-labelledby="pledge-receipt">
+              <h2 id="pledge-receipt">Support pledge recorded</h2>
+              <p>{contribution ? "We recorded " + amountLabel(contribution.amount, contribution.currency) + ". " : ""}No payment was processed.</p>
+              <EmailReceipt label="The thank-you email" result={receipt.emailResults?.supporter} />
+            </section>}
           </div>
-          <h2 className="text-2xl font-semibold">Small signal, real help</h2>
-          <p className="text-sm leading-7 text-slate-200">
-            A support pledge tells us the product or public work was useful. No payment method is requested and no funds are transferred.
-          </p>
+          <form className="public-form" onSubmit={handleSubmit} aria-labelledby="pledge-heading">
+            <h2 id="pledge-heading">Record a pledge</h2>
+            <div className="public-field-pair">
+              <PublicField label="Full name" name="fullName" autoComplete="name" minLength={2} maxLength={120} value={formData.fullName} onChange={handleChange} required />
+              <PublicField label="Email" name="email" type="email" autoComplete="email" value={formData.email} onChange={handleChange} required />
+            </div>
+            <fieldset>
+              <legend>Suggested pledge amounts</legend>
+              <div className="public-amounts">
+                {presetAmounts.map((preset) => (
+                  <button key={preset} type="button" className="team-button-secondary" aria-pressed={Number(amount) === preset}
+                    onClick={() => setFormData((previous) => ({ ...previous, amount: preset }))}>
+                    {currency} {preset}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+            <div className="public-field-pair">
+              <PublicField label="Pledge amount" name="amount" type="number" inputMode="decimal" min="1" step=".01" value={amount} onChange={handleChange} required />
+              <PublicField label="Currency" name="currency" maxLength={3} pattern="[A-Za-z]{3}" title="Three-letter currency code" value={currency} onChange={handleChange} required />
+            </div>
+            <PublicField label="Message (optional)">
+              <textarea className="input" name="message" maxLength={1000} rows={3} value={formData.message} onChange={handleChange} />
+            </PublicField>
+            <button type="submit" disabled={pending} className="team-button-primary justify-center">
+              {pending ? "Recording pledge…" : "Record pledge"}
+            </button>
+            <PublicFormError error={error} />
+          </form>
         </div>
-      }
-    >
-      <section className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
-        <div className="space-y-5">
-          <div className="public-surface">
-            <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-amber-700">
-              <Sparkles className="h-4 w-4" />
-              What happens next
-            </div>
-            <ul className="mt-5 space-y-4 text-sm leading-7 text-slate-600">
-              <li>You record an optional pledge amount and note.</li>
-              <li>TaskNexus records the pledge details; no payment occurs.</li>
-              <li>You receive a proper super-thanks email with your name and amount.</li>
-            </ul>
-          </div>
-
-          {successState ? (
-            <div className="public-success-card">
-              <p className="text-sm font-semibold uppercase tracking-[0.14em] text-emerald-700">
-                Support pledge recorded
-              </p>
-              <h3 className="mt-2 text-2xl font-semibold text-slate-900">
-                Thank you, {successState.name}
-              </h3>
-              <p className="mt-3 text-sm leading-7 text-slate-600">
-                We recorded your support pledge of {successState.currency} {successState.amount}. No payment was processed; the thank-you email has been queued.
-              </p>
-            </div>
-          ) : null}
-        </div>
-
-        <form className="public-form-card space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              Support pledge form
-            </p>
-            <h2 className="mt-2 text-2xl font-semibold text-slate-900">Support TaskNexus</h2>
-            <p className="mt-2 text-sm leading-7 text-slate-600">
-              Record an optional pledge amount and note. This form does not process a payment.
-            </p>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Full name" name="fullName" value={formData.fullName} onChange={handleChange} required />
-            <Field label="Email" name="email" type="email" value={formData.email} onChange={handleChange} required />
-          </div>
-
-          <fieldset>
-            <legend className="label">Suggested pledge amounts</legend>
-            <div className="flex flex-wrap gap-2">
-              {presetAmounts.map((amount) => (
-                <button
-                  key={amount}
-                  type="button"
-                  onClick={() => setFormData((previous) => ({ ...previous, amount }))}
-                  className={`rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
-                    Number(formData.amount) === amount
-                      ? "border-amber-400 bg-amber-50 text-amber-700"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-amber-300"
-                  }`}
-                >
-                  {formData.currency} {amount}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
-            <Field
-              label="Pledge amount (not charged)"
-              name="amount"
-              type="number"
-              min="1"
-              step="0.01"
-              value={formData.amount}
-              onChange={handleChange}
-              required
-            />
-            <Field
-              label="Currency"
-              name="currency"
-              value={formData.currency}
-              onChange={handleChange}
-              maxLength="3"
-              required
-            />
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-            Recorded pledge: <span className="font-semibold text-slate-900">{formattedAmount}</span>
-          </div>
-
-          <div>
-            <label className="label" htmlFor="message">
-              Message (optional)
-            </label>
-            <textarea
-              id="message"
-              name="message"
-              rows="5"
-              value={formData.message}
-              onChange={handleChange}
-              className="input min-h-[132px]"
-              placeholder="If you want, leave a short note about what was useful."
-            />
-          </div>
-
-          <button type="submit" disabled={loading} className="btn btn-primary w-full inline-flex items-center justify-center gap-2">
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <HeartHandshake className="h-4 w-4" />}
-            <span>{loading ? "Recording pledge..." : "Record support pledge"}</span>
-          </button>
-        </form>
-      </section>
+      </div>
     </PublicSiteLayout>
   );
-};
-
-const Field = ({ label, name, value, onChange, type = "text", ...rest }) => (
-  <div>
-    <label className="label" htmlFor={name}>
-      {label}
-    </label>
-    <input id={name} name={name} type={type} value={value} onChange={onChange} className="input" {...rest} />
-  </div>
-);
-
-export default SupportJarPage;
+}

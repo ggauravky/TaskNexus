@@ -25,10 +25,12 @@ test("debounces 250 ms and suppresses searches below two trimmed characters", as
   await wait(275);
   assert.deepEqual(calls, []);
   coordinator.setQuery(" ab ");
+  assert.equal(coordinator.getState().loading, true);
   await wait(225);
   assert.deepEqual(calls, []);
   await wait(50);
   assert.deepEqual(calls, ["ab"]);
+  assert.equal(coordinator.getState().loading, false);
   coordinator.dispose();
 });
 
@@ -88,5 +90,28 @@ test("lifecycle cancellation aborts pending work without permanently disposing t
   coordinator.setQuery("second");
   await wait(5);
   assert.deepEqual(calls, ["second"]);
+  coordinator.dispose();
+});
+
+test("a response with the wrong echoed query exits the loading state with recoverable feedback", async () => {
+  let requestCount = 0;
+  const coordinator = createGlobalSearchCoordinator({
+    delay: 0,
+    request: async (query) => ({
+      query: ++requestCount === 1 ? "previous search" : query,
+      groups: { teams: [{ id: "team-1" }] },
+    }),
+  });
+  coordinator.setQuery("current search");
+  await wait(5);
+  assert.equal(coordinator.getState().loading, false);
+  assert.match(coordinator.getState().error, /Try again/);
+  assert.deepEqual(coordinator.getState().groups, {});
+
+  coordinator.retry();
+  assert.equal(coordinator.getState().loading, true);
+  await wait(5);
+  assert.equal(coordinator.getState().error, null);
+  assert.deepEqual(coordinator.getState().groups.teams, [{ id: "team-1" }]);
   coordinator.dispose();
 });

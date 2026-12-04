@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CheckCheck, Loader2, RefreshCw } from "lucide-react";
+import { CheckCheck, Loader2, RefreshCw } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { WorkspaceHeader, Pagination, SectionCard } from "../components/dashboard/WorkspacePrimitives";
 import NotificationRow from "../components/notifications/NotificationRow";
@@ -30,23 +30,29 @@ const NotificationsPage = () => {
   const filters = useMemo(() => parseNotificationFilters(searchParams), [searchParams]);
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(EMPTY_PAGINATION);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [loadedScope, setLoadedScope] = useState("");
   const [pendingId, setPendingId] = useState("");
   const [markingAll, setMarkingAll] = useState(false);
+  const actionLock = useRef(false);
+  const latestLoad = useRef(null);
+  const recentSnapshot = useRef(null);
+  const scope = `${filters.filter}:${filters.page}`;
   const historyRequestGuardRef = useRef(null);
   if (!historyRequestGuardRef.current) historyRequestGuardRef.current = createLatestRequestGuard();
   const {
     markRead,
     markAllRead,
-    refreshRecent,
+    notifications: recent,
   } = useNotifications();
 
   const load = useCallback(async () => {
     const requestGeneration = historyRequestGuardRef.current.begin();
     setLoading(true);
-    setError("");
+    setLoadError("");
     try {
       const response = await api.get("/notifications", {
         params: {
@@ -66,52 +72,76 @@ const NotificationsPage = () => {
       setItems(data.notifications || []);
       setUnreadCount(Number(data.unreadCount || 0));
       setPagination(nextPagination);
+      setLoadedScope(scope);
     } catch (requestError) {
       if (!historyRequestGuardRef.current.isCurrent(requestGeneration)) return;
-      setError(apiError(requestError, "Notifications could not be loaded"));
+      setLoadError(apiError(requestError, "Notifications could not be loaded"));
+      if ([401, 403, 404].includes(requestError.response?.status)) {
+        setItems([]);
+        setLoadedScope("");
+        setUnreadCount(null);
+        setPagination(EMPTY_PAGINATION);
+      }
     } finally {
       if (historyRequestGuardRef.current.isCurrent(requestGeneration)) setLoading(false);
     }
-  }, [filters.filter, filters.page, setSearchParams]);
+  }, [filters.filter, filters.page, scope, setSearchParams]);
 
   useEffect(() => () => {
     historyRequestGuardRef.current.invalidate();
   }, []);
 
   useEffect(() => {
+    latestLoad.current = load;
     const canonical = buildNotificationSearchParams(filters).toString();
     if (searchParams.toString() !== canonical) {
       setSearchParams(canonical, { replace: true });
       return;
     }
     load();
+    return () => {
+      historyRequestGuardRef.current.invalidate();
+      latestLoad.current = null;
+    };
   }, [filters, load, searchParams, setSearchParams]);
 
+  useEffect(() => {
+    const snapshot = recent.map(({ id, status }) => `${id}:${status}`).join(",");
+    const previous = recentSnapshot.current;
+    recentSnapshot.current = snapshot;
+    if (previous !== null && previous !== snapshot && !actionLock.current) latestLoad.current?.();
+  }, [recent]);
+
   const openRow = async (notification) => {
-    if (pendingId) return;
+    if (actionLock.current) return;
+    actionLock.current = true;
     setPendingId(notification.id);
-    setError("");
+    setActionError("");
     const target = await openNotificationTarget(notification, markRead);
     setPendingId("");
+    actionLock.current = false;
     if (!target) {
-      setError("Notification could not be opened. Please try again.");
+      setActionError("Notification could not be opened. Please try again.");
       return;
     }
     navigate(target);
   };
 
   const markAll = async () => {
-    if (!unreadCount || markingAll) return;
+    if (!unreadCount || actionLock.current) return;
+    actionLock.current = true;
     setMarkingAll(true);
-    setError("");
+    setActionError("");
     const updated = await markAllRead();
     if (!updated) {
-      setError("Notifications could not be updated. Please try again.");
+      setActionError("Notifications could not be updated. Please try again.");
       setMarkingAll(false);
+      actionLock.current = false;
       return;
     }
-    await Promise.all([load(), refreshRecent({ silent: true })]);
+    await latestLoad.current?.();
     setMarkingAll(false);
+    actionLock.current = false;
   };
 
   const setFilter = (filter) => {
@@ -122,15 +152,16 @@ const NotificationsPage = () => {
     setSearchParams(buildNotificationSearchParams({ filter: filters.filter, page }));
   };
 
+  const visibleItems = loadedScope === scope ? items : [];
+  const showLoading = !loadError && (loading || loadedScope !== scope);
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
       <WorkspaceHeader
-        eyebrow="Notification center"
-        title="Stay close to the work that changed."
-        description="Task, team, project, and application updates remain persisted here even when realtime delivery is unavailable."
+        title="Notifications"
         actions={(
           <>
-            <button type="button" onClick={markAll} disabled={!unreadCount || markingAll} className="team-button-secondary">
+            <button type="button" onClick={markAll} disabled={!unreadCount || markingAll || Boolean(pendingId)} className="team-button-secondary">
               {markingAll ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4" />}
               Mark all read
             </button>
@@ -152,36 +183,35 @@ const NotificationsPage = () => {
               type="button"
               onClick={() => setFilter(value)}
               aria-pressed={filters.filter === value}
-              className={`rounded-md px-3 py-2 text-sm transition-colors ${filters.filter === value ? "bg-[#5e6ad2] text-white" : "text-[#8a8f98] hover:text-white"}`}
+              className={`min-h-11 rounded-md px-3 py-2 text-sm ${filters.filter === value ? "bg-[var(--tn-surface-hover)] font-semibold text-[var(--tn-text)] ring-1 ring-inset ring-[var(--tn-accent-hover)]" : "text-[var(--tn-text-secondary)] hover:text-white"}`}
             >
               {label}
             </button>
           ))}
         </div>
         <p className="text-sm text-[#8a8f98]" aria-live="polite">
-          {unreadCount ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "No unread notifications"}
+          {unreadCount === null ? "" : `${unreadCount} unread`}
         </p>
       </section>
 
       <SectionCard
         className="mt-5"
         title={filters.filter === "unread" ? "Unread notifications" : "Notification history"}
-        description={`Showing a bounded page of ${NOTIFICATION_PAGE_SIZE} notifications.`}
       >
-        {error ? (
+        {loadError || actionError ? (
           <div role="alert" className="mb-4 flex flex-col gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between">
-            <span>{error}</span>
-            <button type="button" onClick={load} className="team-button-secondary shrink-0">Try again</button>
+            <span>{loadError || actionError}</span>
+            {loadError && <button type="button" onClick={load} className="team-button-secondary shrink-0">Try again</button>}
           </div>
         ) : null}
 
-        {loading && !items.length ? (
-          <div className="flex min-h-64 items-center justify-center text-sm text-[#8a8f98]">
+        {showLoading && !visibleItems.length ? (
+          <div role="status" className="flex min-h-32 items-center justify-center text-sm text-[var(--tn-text-muted)]">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading notifications
           </div>
-        ) : items.length ? (
-          <div className="overflow-hidden rounded-xl border border-[#23252a]">
-            {items.map((notification) => (
+        ) : visibleItems.length ? (
+          <div aria-busy={showLoading} className="overflow-hidden rounded-lg border border-[var(--tn-border)]">
+            {visibleItems.map((notification) => (
               <NotificationRow
                 key={notification.id}
                 notification={notification}
@@ -190,15 +220,13 @@ const NotificationsPage = () => {
               />
             ))}
           </div>
-        ) : (
-          <div className="flex min-h-64 flex-col items-center justify-center px-4 text-center">
-            <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[#34343a] bg-[#141516] text-[#8a8f98]"><Bell className="h-5 w-5" /></span>
-            <p className="mt-4 text-sm font-medium text-[#f7f8f8]">{filters.filter === "unread" ? "No unread notifications" : "No notifications yet"}</p>
-            <p className="mt-1 max-w-sm text-xs leading-5 text-[#737780]">Updates appear here after real work changes across TaskNexus.</p>
-          </div>
+        ) : !loadError && (
+          <p className="px-4 py-10 text-center text-sm text-[var(--tn-text-secondary)]">
+            {filters.filter === "unread" ? "You’re all caught up." : "No notifications yet."}
+          </p>
         )}
 
-        <Pagination pagination={pagination} onPage={setPage} disabled={loading || Boolean(pendingId)} />
+        {loadedScope === scope && <Pagination pagination={pagination} onPage={setPage} disabled={showLoading || Boolean(pendingId)} />}
       </SectionCard>
     </main>
   );

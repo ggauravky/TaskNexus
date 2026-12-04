@@ -51,7 +51,7 @@
 .portfolio-identity > div { min-width:0; }
 .portfolio-avatar { width:clamp(55px,10vw,96px); height:clamp(55px,10vw,96px); border:1px solid var(--portfolio-line); border-radius:12px; display:grid; place-items:center; flex:none; object-fit:cover; background:#181e2d; font-size:22px; color:var(--portfolio-accent); }
 .portfolio-kicker { color:var(--portfolio-muted); font-size:13px; overflow-wrap:anywhere; }
-.portfolio-lead { max-width:42ch; font-size:clamp(18px,2.7vw,30px); letter-spacing:-.025em; line-height:1.28; }
+.portfolio-lead { max-width:42ch; font-size:clamp(18px,2.7vw,30px); letter-spacing:-.025em; line-height:1.42; text-wrap:pretty; }
 .portfolio-copy { color:var(--portfolio-muted); max-width:68ch; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; }
 .portfolio-actions { display:flex; gap:8px 15px; align-items:center; flex-wrap:wrap; }
 .portfolio-button { display:inline-flex; align-items:center; min-height:43px; padding:4px 12px; border:1px solid #4d5977; border-radius:6px; background:#1a2131; color:var(--portfolio-ink); font-size:13px; font-weight:570; }
